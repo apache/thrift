@@ -19,6 +19,7 @@
 
 from io import BytesIO
 import os
+import selectors
 import ssl
 import sys
 import warnings
@@ -120,8 +121,9 @@ class THttpClient(TTransportBase):
                                    {"Proxy-Authorization": self.proxy_auth})
 
     def close(self):
-        self.__http.close()
-        self.__http = None
+        if self.__http is not None:
+            self.__http.close()
+            self.__http = None
         self.__http_response = None
 
     def isOpen(self):
@@ -132,6 +134,10 @@ class THttpClient(TTransportBase):
             self.__timeout = None
         else:
             self.__timeout = ms / 1000.0
+        if self.isOpen():
+            self.__http.timeout = self.__timeout
+            if self.__http.sock is not None:
+                self.__http.sock.settimeout(self.__timeout)
 
     def setCustomHeaders(self, headers):
         self.__custom_headers = headers
@@ -142,11 +148,41 @@ class THttpClient(TTransportBase):
     def write(self, buf):
         self.__wbuf.write(buf)
 
-    def flush(self):
-        if self.isOpen():
-            self.close()
-        self.open()
+    def _can_reuse_connection(self):
+        """Tell whether the connection can carry another request."""
+        if not self.isOpen() or self.__http.sock is None:
+            return False
+        if self.__http_response is not None:
+            # http.client refuses a new request until the previous response
+            # has been read to its end.
+            try:
+                self.__http_response.read()
+            except (OSError, http.client.HTTPException):
+                return False
+        # A server sends nothing between two responses. An idle socket that is
+        # readable was closed by the server or is out of step with it.
+        try:
+            with selectors.DefaultSelector() as selector:
+                selector.register(self.__http.sock, selectors.EVENT_READ)
+                return not selector.select(0)
+        except (OSError, ValueError):
+            # A failed probe cannot establish whether the socket is reusable.
+            return False
 
+    def flush(self):
+        if not self._can_reuse_connection():
+            if self.isOpen():
+                self.close()
+            self.open()
+        try:
+            self._send_request()
+        except BaseException:
+            # HTTPConnection refuses a request that follows an unfinished one,
+            # so the next call needs a new connection.
+            self.close()
+            raise
+
+    def _send_request(self):
         # Pull data out of buffer
         data = self.__wbuf.getvalue()
         self.__wbuf = BytesIO()
