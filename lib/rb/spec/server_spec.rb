@@ -934,7 +934,7 @@ describe "Server" do
 
     def expect_closed_stream_logged_at_debug
       expect(@log.string).to include(
-        "DEBUG -- : Error while closing a client connection: #<Thrift::TransportException: closed stream>",
+        "DEBUG -- : Error while closing a client connection: #<Thrift::TransportException::NotOpen: closed stream>",
       )
     end
 

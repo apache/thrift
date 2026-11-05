@@ -265,7 +265,7 @@ describe "Processor" do
       errors = []
 
       expect { @processor.process(truncated, output) { |error, kind| errors << [error.class, kind] } }.to raise_error(Thrift::TransportException)
-      expect(errors).to eq [[Thrift::TransportException, :malformed_request]]
+      expect(errors).to eq [[Thrift::TransportException::EndOfFile, :malformed_request]]
       expect(output_transport.available).to eq 0
     end
 

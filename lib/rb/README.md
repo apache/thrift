@@ -350,6 +350,12 @@ one in a list, struct or union, now matches an equal one, so repeated NaNs read 
 `Set` or `Hash` become one entry. `==` still compares fields with `==`, under which a
 NaN equals nothing, and the sign and payload bits of a NaN read are not kept.
 
+Each `Thrift::TransportException` type now has its own subclass, such as
+`Thrift::TransportException::TimedOut`, and `TransportException.new` returns an
+instance of it. `rescue Thrift::TransportException` and `type` work as before. Code
+that compares the class itself (`e.class == Thrift::TransportException`) or the class
+name in `inspect` and log output no longer matches; use `is_a?` or `type`.
+
 Generated structs and unions no longer check enum fields against the enum's
 `VALID_VALUES`, so adding a value to an enum no longer breaks older readers. A field
 read with a value its IDL does not define keeps the Integer and writes it back
