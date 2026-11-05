@@ -158,7 +158,12 @@ Please be aware that the Python library will ignore the --prefix option
 and just install wherever Python's distutils puts it (usually along
 the lines of `/usr/lib/pythonX.Y/site-packages/`).  If you need to control
 where the Python modules are installed, set the PY_PREFIX variable.
-(DESTDIR is respected for Python and C++.)
+The Java library also ignores --prefix: its jar and the jars it depends on
+go to JAVA_PREFIX, by default `/usr/local/lib`, so a non-root install needs
+JAVA_PREFIX as well, for example `./configure --prefix=$HOME/thrift
+JAVA_PREFIX=$HOME/thrift/lib`. (DESTDIR is respected for Python, C++ and the
+Java jars; the Java build also publishes to the local Maven repository in
+~/.m2, which DESTDIR does not affect.)
 
 Make thrift:
 
@@ -174,7 +179,7 @@ Uninstall thrift:
 
 Note that some language packages must be installed manually using build tools
 better suited to those languages (at the time of this writing, this applies
-to Java, Ruby, PHP).
+to Ruby and PHP).
 
 Look for the README.md file in the lib/<language>/ folder for more details on the
 installation of each language library package.
