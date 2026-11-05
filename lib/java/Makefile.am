@@ -26,10 +26,17 @@ all-local:
 		--console=plain
 
 install-exec-hook:
-	$(GRADLE) $(GRADLE_OPTS) publishToMavenLocal \
+	$(GRADLE) $(GRADLE_OPTS) publishToMavenLocal installDist \
 		-Prelease=true \
 		-Pinstall.path=$(DESTDIR)$(JAVA_PREFIX) \
 		-Pinstall.javadoc.path=$(DESTDIR)$(docdir)/java \
+		-Pthrift.version=$(PACKAGE_VERSION) \
+		--console=plain
+
+uninstall-local:
+	$(GRADLE) $(GRADLE_OPTS) uninstallDist \
+		-Prelease=true \
+		-Pinstall.path=$(DESTDIR)$(JAVA_PREFIX) \
 		-Pthrift.version=$(PACKAGE_VERSION) \
 		--console=plain
 
