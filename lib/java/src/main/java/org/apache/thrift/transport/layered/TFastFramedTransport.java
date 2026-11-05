@@ -70,7 +70,6 @@ public class TFastFramedTransport extends TLayeredTransport {
   private AutoExpandingBufferReadTransport readBuffer;
   private final int initialBufferCapacity;
   private final byte[] i32buf = new byte[4];
-  private final int maxLength;
 
   /**
    * Create a new {@link TFastFramedTransport}. Use the defaults for initial buffer size and max
@@ -104,8 +103,7 @@ public class TFastFramedTransport extends TLayeredTransport {
    *     not critical to set this unless you know in advance that your messages are going to be very
    *     large. (You can pass TFramedTransportWithReusableBuffer.DEFAULT_BUF_CAPACITY if you're only
    *     using this constructor because you want to set the maxLength.)
-   * @param maxLength The max frame size you are willing to read. You can use this parameter to
-   *     limit how much memory can be allocated.
+   * @param maxLength The maximum frame payload size for reads and writes.
    */
   public TFastFramedTransport(TTransport underlying, int initialBufferCapacity, int maxLength)
       throws TTransportException {
@@ -114,7 +112,6 @@ public class TFastFramedTransport extends TLayeredTransport {
         Objects.isNull(underlying.getConfiguration())
             ? new TConfiguration()
             : underlying.getConfiguration();
-    this.maxLength = maxLength;
     config.setMaxFrameSize(maxLength);
     this.initialBufferCapacity = initialBufferCapacity;
     readBuffer = new AutoExpandingBufferReadTransport(config, initialBufferCapacity);
@@ -162,7 +159,8 @@ public class TFastFramedTransport extends TLayeredTransport {
           TTransportException.CORRUPTED_DATA, "Read a negative frame size (" + size + ")!");
     }
 
-    if (size > getInnerTransport().getConfiguration().getMaxFrameSize()) {
+    int maxLength = configuredMaxFrameSize(getInnerTransport());
+    if (size > maxLength) {
       close();
       throw new TTransportException(
           TTransportException.CORRUPTED_DATA,
@@ -194,6 +192,13 @@ public class TFastFramedTransport extends TLayeredTransport {
   @Override
   public void flush() throws TTransportException {
     int payloadLength = writeBuffer.getLength() - 4;
+    try {
+      // See TFramedTransport.flush(): a refused frame is dropped with the buffer.
+      TFramedTransport.checkWriteFrameSize(getInnerTransport(), payloadLength);
+    } catch (TTransportException e) {
+      writeBuffer.reset();
+      throw e;
+    }
     byte[] data = writeBuffer.getBuf().array();
     TFramedTransport.encodeFrameSize(payloadLength, data);
     getInnerTransport().write(data, 0, payloadLength + 4);
