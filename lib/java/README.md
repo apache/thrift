@@ -337,6 +337,14 @@ unsets the field or sets a member the reader knows. `TTupleProtocol` readers
 do not call `validate()` and already rejected an unknown union member, required
 or optional, so they are unaffected; there, changing a field's requiredness
 also changes the wire format.
+- `TFramedTransport` and `TFastFramedTransport` now hold the frames they write to the maximum
+frame size that `readFrame()` already enforces on reads. `flush()` of a larger frame writes
+nothing, drops the buffered message and throws a `TTransportException` of type
+`MESSAGE_SIZE_LIMIT`; it previously wrote a frame that a peer with the same limit refuses.
+This holds for the replies of a server too, including the nonblocking servers. A client or
+server that sends frames above the default of 16384000 bytes to a peer with a higher limit needs
+the same limit itself: pass it to the constructor or factory, or call
+`TConfiguration.setMaxFrameSize()` on the underlying transport's configuration.
 
 ## 0.24.0
 
