@@ -5198,4 +5198,13 @@ THRIFT_REGISTER_GENERATOR(
     "                     with perfect forwarding for non-primitive types.\n"
     "    no_ostream_operators:\n"
     "                     Omit generation of ostream definitions.\n"
-    "    no_skeleton:     Omits generation of skeleton.\n")
+    "    no_skeleton:     Omits generation of skeleton.\n"
+    "    no_constructors: Omits generation of the default, copy and move constructors,\n"
+    "                     assignment operators and destructor, and gives scalar fields\n"
+    "                     a default initializer.\n"
+    "    private_optional:\n"
+    "                     Declares optional fields as private members, each with a\n"
+    "                     __get_<name>() accessor returning a const reference, and\n"
+    "                     makes swap() and operator<< friends of the struct.\n"
+    "    template_streamop:\n"
+    "                     Generate operator<< and printTo() as templates in the .tcc file.\n")
