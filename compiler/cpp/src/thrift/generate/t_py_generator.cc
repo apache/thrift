@@ -1148,6 +1148,10 @@ void t_py_generator::generate_py_struct_definition(ostream& out,
     out << '\n';
     generate_py_struct_reader(out, tstruct);
     generate_py_struct_writer(out, tstruct);
+  } else {
+    // THRIFT-3511: TBase has no validate(); dynamic structs need the generated one.
+    out << '\n';
+    generate_py_struct_required_validator(out, tstruct);
   }
 
   // For exceptions only, generate a __str__ method. This is
