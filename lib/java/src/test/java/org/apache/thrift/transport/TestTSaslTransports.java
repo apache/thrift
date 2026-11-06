@@ -26,6 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
@@ -665,5 +666,37 @@ public class TestTSaslTransports {
     assertTrue(
         e.getMessage().contains("larger than max length"),
         "Expected max-frame-size rejection, but got: " + e.getMessage());
+  }
+
+  @Test
+  public void testWriteFrameSizeLimit() throws Exception {
+    // The write buffer used to grow without bound, so a message approaching 2 GB ended in an
+    // OutOfMemoryError. It is now held to the max frame size that readFrame() enforces.
+    TConfiguration config =
+        new TConfiguration(
+            TConfiguration.DEFAULT_MAX_MESSAGE_SIZE, 1024, TConfiguration.DEFAULT_RECURSION_DEPTH);
+    ByteArrayOutputStream sent = new ByteArrayOutputStream();
+    TSaslTransport saslTransport =
+        new TSaslServerTransport(
+            new MockTTransport(new byte[0], config) {
+              @Override
+              public void write(byte[] buf, int off, int len) {
+                sent.write(buf, off, len);
+              }
+            });
+    AnonymousServer completedServer = new AnonymousServer();
+    completedServer.evaluateResponse(new byte[0]);
+    saslTransport.setSaslServer(completedServer);
+
+    saslTransport.write(new byte[1000], 0, 1000);
+    TTransportException e =
+        assertThrows(TTransportException.class, () -> saslTransport.write(new byte[25], 0, 25));
+    assertEquals(TTransportException.MESSAGE_SIZE_LIMIT, e.getType());
+    assertEquals(0, sent.size());
+
+    // The refused message was dropped; the next one is framed on its own.
+    saslTransport.write(new byte[10], 0, 10);
+    saslTransport.flush();
+    assertEquals(4 + 10, sent.size());
   }
 }

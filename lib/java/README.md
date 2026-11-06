@@ -302,6 +302,12 @@ http://gradle.org/
 `java.lang.Double.equals()`, the generated `hashCode()` and `compareTo()` already do:
 a NaN field now equals a NaN field, and `0.0` and `-0.0` no longer compare equal.
 Regenerate your code to get the new `equals()`.
+- `TSaslClientTransport` and `TSaslServerTransport` now hold the messages they write to the
+maximum frame size that they already enforce on reads. A larger message is dropped from the
+buffer and refused with a `TTransportException` of type `MESSAGE_SIZE_LIMIT`; it was previously
+sent for the peer to refuse. This includes the replies of a server. To send messages above the
+default of 16384000 bytes, call `TConfiguration.setMaxFrameSize()` on the configuration of the
+underlying transport.
 - `THttpClient` refuses an HTTP response larger than the maximum message size of its
 `TConfiguration` at `flush()`, with a `TTransportException` of type `MESSAGE_SIZE_LIMIT`, and
 drops the connection of the refused response. The no-argument constructor of

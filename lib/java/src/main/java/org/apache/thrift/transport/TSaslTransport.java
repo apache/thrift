@@ -432,6 +432,17 @@ abstract class TSaslTransport extends TEndpointTransport {
   public void write(byte[] buf, int off, int len) throws TTransportException {
     if (!isOpen()) throw new TTransportException("SASL authentication not complete");
 
+    // readFrame() refuses a frame larger than the max frame size, so a message that cannot be
+    // sent is refused here, before the buffer grows towards the 2 GB array limit and ends in an
+    // OutOfMemoryError. The buffered message is dropped so the next one frames correctly.
+    int maxFrameSize = getConfiguration().getMaxFrameSize();
+    if (len > maxFrameSize - writeBuffer.len()) {
+      writeBuffer.reset();
+      throw new TTransportException(
+          TTransportException.MESSAGE_SIZE_LIMIT,
+          "Frame size larger than max length (" + maxFrameSize + ")!");
+    }
+
     writeBuffer.write(buf, off, len);
   }
 
@@ -453,6 +464,12 @@ abstract class TSaslTransport extends TEndpointTransport {
         throw new TTransportException(e);
       }
       dataLength = buf.length;
+    }
+    int maxFrameSize = getConfiguration().getMaxFrameSize();
+    if (dataLength > maxFrameSize) {
+      throw new TTransportException(
+          TTransportException.MESSAGE_SIZE_LIMIT,
+          "Frame size (" + dataLength + ") larger than max length (" + maxFrameSize + ")!");
     }
     LOGGER.debug("writing data length: {}", dataLength);
     writeLength(dataLength);
