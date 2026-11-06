@@ -28,3 +28,20 @@ struct Reuse {
   2: set<string> val2;
 }
 
+
+struct ReuseInner {
+  1: i32 val;
+}
+
+union ReuseUnion {
+  1: ReuseInner inner;
+  2: list<ReuseInner> inners;
+  3: map<string, set<i32>> index;
+  4: i32 number;
+}
+
+struct ReuseUnionHolder {
+  1: ReuseUnion choice;
+  2: list<ReuseUnion> choices;
+  3: map<string, ReuseUnion> byName;
+}
