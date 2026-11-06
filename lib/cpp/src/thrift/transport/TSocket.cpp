@@ -19,6 +19,7 @@
 
 #include <thrift/thrift-config.h>
 
+#include <chrono>
 #include <cstring>
 #include <sstream>
 #ifdef HAVE_SYS_IOCTL_H
@@ -337,6 +338,7 @@ void TSocket::openConnection(struct addrinfo* res) {
 
   // Connect the socket
   int ret;
+  bool interrupted;
   if (isUnixDomainSocket()) {
     // Windows supports Unix domain sockets since it ships the header
     // HAVE_AF_UNIX_H (see https://devblogs.microsoft.com/commandline/af_unix-comes-to-windows/)
@@ -359,8 +361,12 @@ void TSocket::openConnection(struct addrinfo* res) {
     goto done;
   }
 
+  // An interrupted connect() of a TCP socket is not an aborted one: the attempt goes
+  // on and completes asynchronously, so wait for it below like for EINPROGRESS. For
+  // a Unix domain socket the attempt is over.
+  interrupted = !isUnixDomainSocket() && THRIFT_GET_SOCKET_ERROR == THRIFT_EINTR;
   if ((THRIFT_GET_SOCKET_ERROR != THRIFT_EINPROGRESS)
-      && (THRIFT_GET_SOCKET_ERROR != THRIFT_EWOULDBLOCK)) {
+      && (THRIFT_GET_SOCKET_ERROR != THRIFT_EWOULDBLOCK) && !interrupted) {
     int errno_copy = THRIFT_GET_SOCKET_ERROR;
     TOutput::instance().perror("TSocket::open() connect() " + getSocketInfo(), errno_copy);
     throw TTransportException(TTransportException::NOT_OPEN, "connect() failed", errno_copy);
@@ -370,7 +376,26 @@ void TSocket::openConnection(struct addrinfo* res) {
   std::memset(fds, 0, sizeof(fds));
   fds[0].fd = socket_;
   fds[0].events = THRIFT_POLLOUT;
-  ret = THRIFT_POLL(fds, 1, connTimeout_);
+
+  {
+    // An interrupted connect() on a blocking socket has no connect timeout (0), which
+    // poll() reads as "do not wait", so wait without limit there, as the connect()
+    // itself would. A signal restarts the wait with what is left of the timeout.
+    auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(connTimeout_);
+    int pollTimeout = (interrupted && connTimeout_ <= 0) ? -1 : connTimeout_;
+    while ((ret = THRIFT_POLL(fds, 1, pollTimeout)) < 0
+           && THRIFT_GET_SOCKET_ERROR == THRIFT_EINTR) {
+      if (connTimeout_ > 0) {
+        auto left = std::chrono::duration_cast<std::chrono::milliseconds>(
+            deadline - std::chrono::steady_clock::now());
+        if (left.count() <= 0) {
+          ret = 0;
+          break;
+        }
+        pollTimeout = static_cast<int>(left.count());
+      }
+    }
+  }
 
   if (ret > 0) {
     // Ensure the socket is connected and that there are no errors set
