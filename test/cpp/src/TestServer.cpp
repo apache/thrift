@@ -19,7 +19,9 @@
 
 #include <thrift/async/TAsyncBufferProcessor.h>
 #include <thrift/async/TAsyncProtocolProcessor.h>
+#ifdef HAVE_LIBEVENT
 #include <thrift/async/TEvhttpServer.h>
+#endif
 #include <thrift/concurrency/ThreadFactory.h>
 #include <thrift/concurrency/ThreadManager.h>
 #include <thrift/processor/TMultiplexedProcessor.h>
@@ -27,15 +29,19 @@
 #include <thrift/protocol/TCompactProtocol.h>
 #include <thrift/protocol/THeaderProtocol.h>
 #include <thrift/protocol/TJSONProtocol.h>
+#ifdef HAVE_LIBEVENT
 #include <thrift/server/TNonblockingServer.h>
+#endif
 #include <thrift/server/TSimpleServer.h>
 #include <thrift/server/TThreadPoolServer.h>
 #include <thrift/server/TThreadedServer.h>
 #include <thrift/transport/PlatformSocket.h>
 #include <thrift/transport/THttpServer.h>
 #include <thrift/transport/THttpTransport.h>
+#ifdef HAVE_LIBEVENT
 #include <thrift/transport/TNonblockingSSLServerSocket.h>
 #include <thrift/transport/TNonblockingServerSocket.h>
+#endif
 #include <thrift/transport/TSSLServerSocket.h>
 #include <thrift/transport/TSSLSocket.h>
 #include <thrift/transport/TServerSocket.h>
@@ -882,6 +888,10 @@ int main(int argc, char** argv) {
     server.reset(
         new TThreadedServer(testProcessor, serverSocket, transportFactory, protocolFactory));
   } else if (server_type == "nonblocking") {
+#ifndef HAVE_LIBEVENT
+    cerr << "server-type nonblocking requires libevent, which this build lacks" << '\n';
+    exit(1);
+#else
     if (transport_type == "http") {
       std::shared_ptr<TestHandlerAsync> testHandlerAsync(new TestHandlerAsync(testHandler));
       std::shared_ptr<TAsyncProcessor> testProcessorAsync(
@@ -904,6 +914,7 @@ int main(int argc, char** argv) {
       cerr << "server-type nonblocking requires transport of http or framed" << '\n';
       exit(1);
     }
+#endif
   }
 
   if (server.get() != nullptr) {

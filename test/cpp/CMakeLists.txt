@@ -65,13 +65,16 @@ set(crossspecificnamegencpp_SOURCES
 add_library(crossspecificnamegencpp STATIC ${crossspecificnamegencpp_SOURCES})
 target_link_libraries(crossspecificnamegencpp thrift)
 
+# CMake builds this directory only with libevent, but its config.h has no HAVE_LIBEVENT.
 add_executable(TestServer src/TestServer.cpp)
 target_link_libraries(TestServer crosstestgencpp)
+target_compile_definitions(TestServer PRIVATE HAVE_LIBEVENT)
 target_link_libraries(TestServer thriftnb)
 target_link_libraries(TestServer thriftz)
 
 add_executable(TestClient src/TestClient.cpp)
 target_link_libraries(TestClient crosstestgencpp)
+target_compile_definitions(TestClient PRIVATE HAVE_LIBEVENT)
 target_link_libraries(TestClient thriftnb)
 target_link_libraries(TestClient thriftz)
 
