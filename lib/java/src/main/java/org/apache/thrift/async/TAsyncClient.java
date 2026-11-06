@@ -25,8 +25,8 @@ public abstract class TAsyncClient {
   protected final TProtocolFactory ___protocolFactory;
   protected final TNonblockingTransport ___transport;
   protected final TAsyncClientManager ___manager;
-  protected TAsyncMethodCall<?> ___currentMethod;
-  private Exception ___error;
+  protected volatile TAsyncMethodCall<?> ___currentMethod;
+  private volatile Exception ___error;
   private long ___timeout;
 
   public TAsyncClient(
@@ -84,9 +84,10 @@ public abstract class TAsyncClient {
 
   protected void checkReady() {
     // Ensure we are not currently executing a method
-    if (___currentMethod != null) {
+    TAsyncMethodCall<?> currentMethod = ___currentMethod;
+    if (currentMethod != null) {
       throw new IllegalStateException(
-          "Client is currently executing another method: " + ___currentMethod.getClass().getName());
+          "Client is currently executing another method: " + currentMethod.getClass().getName());
     }
 
     // Ensure we're not in an error state
@@ -107,7 +108,8 @@ public abstract class TAsyncClient {
    */
   protected void onError(Exception exception) {
     ___transport.close();
-    ___currentMethod = null;
+    // Publish the error before checkReady() can observe an idle client.
     ___error = exception;
+    ___currentMethod = null;
   }
 }

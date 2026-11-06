@@ -204,6 +204,35 @@ public class TestTAsyncClientManager {
     }.runTest();
   }
 
+  // Regression guard, not a proof: client.onComplete() runs on the manager thread before the
+  // callback, so every checkReady() on this thread must see ___currentMethod cleared.
+  @Test
+  public void testSequentialCallsNeverSeeBusyClient() throws Exception {
+    Srv.AsyncClient client = getClient();
+    client.setTimeout(20000);
+    for (int i = 0; i < 1000; i++) {
+      final CountDownLatch latch = new CountDownLatch(1);
+      final AtomicReference<Exception> error = new AtomicReference<>();
+      client.Janky(
+          1,
+          new AsyncMethodCallback<Integer>() {
+            @Override
+            public void onComplete(Integer result) {
+              latch.countDown();
+            }
+
+            @Override
+            public void onError(Exception exception) {
+              error.set(exception);
+              latch.countDown();
+            }
+          });
+      assertTrue(latch.await(20, TimeUnit.SECONDS), "no callback on iteration " + i);
+      assertEquals(null, error.get());
+      client.checkReady();
+    }
+  }
+
   @Test
   public void testVoidCall() throws Exception {
     final CountDownLatch latch = new CountDownLatch(1);
