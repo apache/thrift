@@ -459,4 +459,73 @@ BOOST_AUTO_TEST_CASE(HTTP_ClientMatchesHeadersIndependentOfCLocale) {
   BOOST_CHECK_MESSAGE(chunks, "Transfer-Encoding header not matched in " << turkish);
 }
 
+namespace {
+std::string flushedRequest(THttpClient& client, std::shared_ptr<TMemoryBuffer> buffer) {
+  const uint8_t payload[] = {1, 2, 3};
+  client.write(payload, sizeof(payload));
+  client.flush();
+  return buffer->getBufferAsString();
+}
+} // namespace
+
+BOOST_AUTO_TEST_CASE(HTTP_ClientSendsNoCustomHeadersByDefault) {
+  std::shared_ptr<TMemoryBuffer> buffer = std::make_shared<TMemoryBuffer>();
+  THttpClient client(buffer, "localhost", "/service");
+  const std::string request = flushedRequest(client, buffer);
+  BOOST_CHECK(request.find("(C++/THttpClient)\r\n\r\n") != std::string::npos);
+}
+
+BOOST_AUTO_TEST_CASE(HTTP_ClientSendsCustomHeaders) {
+  std::shared_ptr<TMemoryBuffer> buffer = std::make_shared<TMemoryBuffer>();
+  THttpClient client(buffer, "localhost", "/service");
+  client.setCustomHeader("X-Old", "removed");
+  std::map<std::string, std::string> more;
+  more["X-Trace"] = "abc";
+  client.setCustomHeaders(more); // replaces the previous set
+  client.setCustomHeader("Authorization", "Basic eHl6");
+
+  const std::string request = flushedRequest(client, buffer);
+  const std::string::size_type end = request.find("\r\n\r\n");
+  BOOST_REQUIRE(end != std::string::npos);
+  const std::string head = request.substr(0, end + 2);
+  BOOST_CHECK(head.find("X-Old:") == std::string::npos);
+  BOOST_CHECK(head.find("\r\nAuthorization: Basic eHl6\r\n") != std::string::npos);
+  BOOST_CHECK(head.find("\r\nX-Trace: abc\r\n") != std::string::npos);
+}
+
+BOOST_AUTO_TEST_CASE(HTTP_CustomHeaderNamesIgnoreCase) {
+  auto buffer = std::make_shared<TMemoryBuffer>();
+  THttpClient client(buffer, "localhost", "/service");
+  client.setCustomHeader("X-Trace", "old");
+  client.setCustomHeader("x-trace", "new");
+  BOOST_CHECK_THROW(client.setCustomHeaders({{"X-A", "1"}, {"x-a", "2"}}), std::invalid_argument);
+  BOOST_CHECK_THROW(client.setCustomHeader("Transfer-Encoding", "chunked"), std::invalid_argument);
+  BOOST_CHECK_THROW(client.setCustomHeader("X-A", std::string("a\0b", 3)), std::invalid_argument);
+  const auto request = flushedRequest(client, buffer);
+  BOOST_CHECK(request.find(": old\r\n") == std::string::npos);
+  BOOST_CHECK(request.find(": new\r\n") != std::string::npos);
+}
+
+BOOST_AUTO_TEST_CASE(HTTP_ClientRejectsUnsafeCustomHeaders) {
+  std::shared_ptr<TMemoryBuffer> buffer = std::make_shared<TMemoryBuffer>();
+  THttpClient client(buffer, "localhost", "/service");
+  BOOST_CHECK_THROW(client.setCustomHeader("X-A\r\nEvil", "v"), std::invalid_argument);
+  BOOST_CHECK_THROW(client.setCustomHeader("X-A", "v\r\nEvil: 1"), std::invalid_argument);
+  BOOST_CHECK_THROW(client.setCustomHeader("X-A", "v\nEvil: 1"), std::invalid_argument);
+  BOOST_CHECK_THROW(client.setCustomHeader("", "v"), std::invalid_argument);
+  BOOST_CHECK_THROW(client.setCustomHeader("X A", "v"), std::invalid_argument);
+  BOOST_CHECK_THROW(client.setCustomHeader("host", "evil"), std::invalid_argument);
+  BOOST_CHECK_THROW(client.setCustomHeader("Content-Length", "0"), std::invalid_argument);
+  BOOST_CHECK_THROW(client.setCustomHeader("CONTENT-TYPE", "text/plain"), std::invalid_argument);
+  BOOST_CHECK_THROW(client.setCustomHeader("Accept", "*/*"), std::invalid_argument);
+  std::map<std::string, std::string> bad;
+  bad["X-Ok"] = "1";
+  bad["X-Bad"] = "a\rb";
+  BOOST_CHECK_THROW(client.setCustomHeaders(bad), std::invalid_argument);
+
+  const std::string request = flushedRequest(client, buffer);
+  BOOST_CHECK(request.find("Evil") == std::string::npos);
+  BOOST_CHECK(request.find("X-Ok") == std::string::npos);
+}
+
 BOOST_AUTO_TEST_SUITE_END()
