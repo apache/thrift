@@ -690,6 +690,14 @@ dnl of the POSIX Real-Time Extensions.  This seems necessary on Linux,
 dnl and we haven't yet found a system where this is a problem.
 AC_CHECK_LIB(rt, clock_gettime)
 AC_CHECK_LIB(socket, setsockopt)
+dnl dlsym() is in libdl on older glibc and in libc on OpenBSD and macOS. Only the
+dnl lib/cpp test that interposes setsockopt() needs it, so keep it out of LIBS.
+DL_LIBS=
+save_LIBS="$LIBS"
+AC_SEARCH_LIBS([dlsym], [dl],
+  [test "$ac_cv_search_dlsym" = "none required" || DL_LIBS="$ac_cv_search_dlsym"])
+LIBS="$save_LIBS"
+AC_SUBST(DL_LIBS)
 
 AC_TYPE_INT16_T
 AC_TYPE_INT32_T
