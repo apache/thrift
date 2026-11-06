@@ -344,7 +344,25 @@ public class NonblockingSaslHandler {
       }
 
       TProcessor processor = processorFactory.getProcessor(this);
-      processor.process(requestProtocol, responseProtocol);
+      try {
+        processor.process(requestProtocol, responseProtocol);
+      } catch (Throwable e) {
+        if (eventHandler != null) {
+          try {
+            eventHandler.errorProcess(serverContext, memoryTransport, memoryTransport, e);
+          } catch (Throwable t) {
+            LOGGER.error("Error in TServerEventHandler.errorProcess", t);
+          }
+        }
+        throw e;
+      }
+      if (eventHandler != null) {
+        try {
+          eventHandler.postProcess(serverContext, memoryTransport, memoryTransport);
+        } catch (Throwable t) {
+          LOGGER.error("Error in TServerEventHandler.postProcess", t);
+        }
+      }
       TByteArrayOutputStream rawOutput = memoryTransport.getOutput();
       if (rawOutput.len() == 0) {
         // This is a oneway request, no response to send back. Waiting for next incoming request.

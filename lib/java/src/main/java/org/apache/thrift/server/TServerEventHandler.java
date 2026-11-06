@@ -46,4 +46,29 @@ public interface TServerEventHandler {
   /** Called when a client is about to call the processor. */
   void processContext(
       ServerContext serverContext, TTransport inputTransport, TTransport outputTransport);
+
+  /**
+   * Called after the processor has handled a request without throwing. That includes a request
+   * whose reply carries an exception. If this method throws, the server logs it and the client
+   * still gets the reply. Not called for asynchronous processors, because the request may still be
+   * in flight when the processor returns.
+   */
+  default void postProcess(
+      ServerContext serverContext, TTransport inputTransport, TTransport outputTransport) {}
+
+  /**
+   * Called when the processor throws after {@link #processContext}. An exception that the processor
+   * turns into a reply is not reported here, and neither is one that an asynchronous method passes
+   * to its callback. If this method throws, the server logs it.
+   *
+   * <p>{@link TSimpleServer} and {@link TThreadPoolServer} call the processor before a request has
+   * arrived. They do not report a {@code TTransportException} of type {@code END_OF_FILE}, because
+   * a client that disconnects causes one, so an {@code END_OF_FILE} from a call that the service
+   * itself makes is not reported either. A read timeout on an idle connection is reported.
+   */
+  default void errorProcess(
+      ServerContext serverContext,
+      TTransport inputTransport,
+      TTransport outputTransport,
+      Throwable error) {}
 }

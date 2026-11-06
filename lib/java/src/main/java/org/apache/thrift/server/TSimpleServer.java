@@ -85,7 +85,15 @@ public class TSimpleServer extends TServer {
             if (eventHandler_ != null) {
               eventHandler_.processContext(connectionContext, inputTransport, outputTransport);
             }
-            processor.process(inputProtocol, outputProtocol);
+            try {
+              processor.process(inputProtocol, outputProtocol);
+            } catch (Throwable x) {
+              if (!isEndOfFile(x)) {
+                errorProcess(eventHandler_, connectionContext, inputTransport, outputTransport, x);
+              }
+              throw x;
+            }
+            postProcess(eventHandler_, connectionContext, inputTransport, outputTransport);
           }
         }
       } catch (TTransportException ttx) {

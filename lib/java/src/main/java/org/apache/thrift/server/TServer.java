@@ -24,10 +24,15 @@ import org.apache.thrift.TProcessorFactory;
 import org.apache.thrift.protocol.TBinaryProtocol;
 import org.apache.thrift.protocol.TProtocolFactory;
 import org.apache.thrift.transport.TServerTransport;
+import org.apache.thrift.transport.TTransport;
+import org.apache.thrift.transport.TTransportException;
 import org.apache.thrift.transport.TTransportFactory;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /** Generic interface for a Thrift server. */
 public abstract class TServer {
+  private static final Logger LOGGER = LoggerFactory.getLogger(TServer.class);
 
   public static class Args extends AbstractServerArgs<Args> {
     public Args(TServerTransport transport) {
@@ -156,5 +161,38 @@ public abstract class TServer {
 
   public void setShouldStop(boolean shouldStop) {
     this.stopped_ = shouldStop;
+  }
+
+  /** Calls postProcess. What the handler throws is logged, so the reply still goes out. */
+  static void postProcess(
+      TServerEventHandler handler, ServerContext context, TTransport in, TTransport out) {
+    if (handler != null) {
+      try {
+        handler.postProcess(context, in, out);
+      } catch (Throwable t) {
+        LOGGER.error("Error in TServerEventHandler.postProcess", t);
+      }
+    }
+  }
+
+  /** Calls errorProcess. What the handler throws is logged and does not replace the error. */
+  static void errorProcess(
+      TServerEventHandler handler,
+      ServerContext context,
+      TTransport in,
+      TTransport out,
+      Throwable error) {
+    if (handler != null) {
+      try {
+        handler.errorProcess(context, in, out, error);
+      } catch (Throwable t) {
+        LOGGER.error("Error in TServerEventHandler.errorProcess", t);
+      }
+    }
+  }
+
+  static boolean isEndOfFile(Throwable t) {
+    return t instanceof TTransportException
+        && ((TTransportException) t).getType() == TTransportException.END_OF_FILE;
   }
 }
