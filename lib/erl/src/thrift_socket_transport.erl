@@ -149,13 +149,16 @@ parse_factory_options([{recv_timeout, TO} | Rest], FactoryOpts, TransOpts) when
 new_transport_factory(Host, Port, Options) ->
     {FactoryOpts, TransOpts} = parse_factory_options(Options, #factory_opts{}, []),
     {ok, fun() ->
-        SockOpts = [
-            binary,
-            {packet, 0},
-            {active, false},
-            {nodelay, true}
-            | FactoryOpts#factory_opts.sockopts
-        ],
+        %% TCP_NODELAY does not apply to a unix domain socket ({local, Path}
+        %% with port 0).
+        BaseOpts =
+            case Host of
+                {local, _} -> [local];
+                _ -> [{nodelay, true}]
+            end,
+        SockOpts =
+            [binary, {packet, 0}, {active, false}] ++ BaseOpts ++
+                FactoryOpts#factory_opts.sockopts,
         case
             catch gen_tcp:connect(
                 Host,

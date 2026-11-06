@@ -21,6 +21,7 @@
 
 -behaviour(gen_server).
 
+-include_lib("kernel/include/file.hrl").
 -include("thrift_constants.hrl").
 
 -export([start/1, stop/1]).
@@ -99,6 +100,8 @@ parse_options([{port, L} | Rest], State) when is_list(L) ->
     parse_options(Rest, State#{port => Port});
 parse_options([{port, Port} | Rest], State) when is_integer(Port), Port >= 0, Port =< 65535 ->
     parse_options(Rest, State#{port => Port});
+parse_options([{unix_socket, Path} | Rest], State) when is_list(Path); is_binary(Path) ->
+    parse_options(Rest, State#{unix_socket => Path});
 parse_options([{ip, Ip} | Rest], State) ->
     case Ip of
         any ->
@@ -197,26 +200,40 @@ start_server(Options = #{name := Name}) ->
             gen_server:start_link(Name, ?MODULE, Options, [])
     end.
 
-init(State = #{port := Port}) ->
+init(State) ->
     process_flag(trap_exit, true),
-    BaseOpts = [
+    CommonOpts = [
         binary,
-        {reuseaddr, true},
         {packet, 0},
         {backlog, 4096},
         {recbuf, 8192},
         {active, false}
     ],
-    Opts =
-        case maps:get(ip, State, undefined) of
+    %% A unix domain socket has no port and no SO_REUSEADDR.
+    {Port, Opts} =
+        case maps:get(unix_socket, State, undefined) of
             undefined ->
-                BaseOpts;
-            Ip ->
-                [{ip, Ip} | BaseOpts]
+                BaseOpts = [{reuseaddr, true} | CommonOpts],
+                {
+                    maps:get(port, State),
+                    case maps:get(ip, State, undefined) of
+                        undefined -> BaseOpts;
+                        Ip -> [{ip, Ip} | BaseOpts]
+                    end
+                };
+            Path ->
+                {0, [local, {ip, {local, Path}} | CommonOpts]}
         end,
-    case gen_tcp:listen(Port, Opts) of
+    case listen(Port, Opts, maps:get(unix_socket, State, undefined)) of
         {ok, Listen} ->
-            {ok, ListenPort} = inet:port(Listen),
+            ListenPort =
+                case maps:is_key(unix_socket, State) of
+                    true ->
+                        0;
+                    false ->
+                        {ok, P} = inet:port(Listen),
+                        P
+                end,
             {ok,
                 new_acceptor(#thrift_socket_server{
                     acceptors_left = maps:get(max, State, 2048),
@@ -232,6 +249,29 @@ init(State = #{port := Port}) ->
                 })};
         {error, Reason} ->
             {stop, Reason}
+    end.
+
+%% The file of a unix domain socket outlives the server that made it. Remove it
+%% when nobody listens on it any more, as the Python TServerSocket does.
+%% Connecting to a regular file is refused too, so leave anything but a socket.
+listen(Port, Opts, undefined) ->
+    gen_tcp:listen(Port, Opts);
+listen(Port, Opts, Path) ->
+    case gen_tcp:listen(Port, Opts) of
+        {error, eaddrinuse} ->
+            case {file:read_link_info(Path), gen_tcp:connect({local, Path}, 0, [local])} of
+                {{ok, #file_info{type = other, mode = Mode}}, {error, econnrefused}}
+                    when Mode band 8#170000 =:= 8#140000 ->
+                    _ = file:delete(Path),
+                    gen_tcp:listen(Port, Opts);
+                {_, {ok, Socket}} ->
+                    gen_tcp:close(Socket),
+                    {error, eaddrinuse};
+                _ ->
+                    {error, eaddrinuse}
+            end;
+        Result ->
+            Result
     end.
 
 new_acceptor(State = #thrift_socket_server{acceptors_left = 0}) ->
