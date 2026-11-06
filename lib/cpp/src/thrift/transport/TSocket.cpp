@@ -335,6 +335,32 @@ void TSocket::openConnection(struct addrinfo* res) {
     }
   }
 
+  // Bind to the requested local address before connecting
+  if (!isUnixDomainSocket() && !localAddress_.empty()) {
+    struct addrinfo lhints, *lres = nullptr;
+    std::memset(&lhints, 0, sizeof(lhints));
+    lhints.ai_family = res->ai_family;
+    lhints.ai_socktype = SOCK_STREAM;
+    lhints.ai_flags = AI_PASSIVE;
+    int lerr = getaddrinfo(localAddress_.c_str(), "0", &lhints, &lres);
+    if (lerr) {
+      string errStr = "TSocket::open() getaddrinfo() for local address " + localAddress_ + " "
+                      + string(THRIFT_GAI_STRERROR(lerr));
+      TOutput::instance()(errStr.c_str());
+      throw TTransportException(TTransportException::NOT_OPEN,
+                                "Could not resolve local address for client socket.");
+    }
+    int bret = ::bind(socket_, lres->ai_addr, static_cast<socklen_t>(lres->ai_addrlen));
+    int bind_errno = THRIFT_GET_SOCKET_ERROR;
+    freeaddrinfo(lres);
+    if (bret != 0) {
+      TOutput::instance().perror("TSocket::open() bind() " + getSocketInfo(), bind_errno);
+      throw TTransportException(TTransportException::NOT_OPEN,
+                                "Could not bind client socket to local address " + localAddress_,
+                                bind_errno);
+    }
+  }
+
   // Connect the socket
   int ret;
   if (isUnixDomainSocket()) {
@@ -458,6 +484,33 @@ void TSocket::local_open() {
   hints.ai_socktype = SOCK_STREAM;
   hints.ai_flags = AI_PASSIVE | AI_ADDRCONFIG;
   sprintf(port, "%d", port_);
+
+  if (!localAddress_.empty()) {
+    // An IPv4 address cannot reach an IPv6 host and the reverse. Look only for
+    // hosts the local address can reach, so that a failed attempt with the other
+    // family does not replace the error of the real one.
+    struct addrinfo lhints, *lres = nullptr;
+    std::memset(&lhints, 0, sizeof(lhints));
+    lhints.ai_family = PF_UNSPEC;
+    lhints.ai_socktype = SOCK_STREAM;
+    lhints.ai_flags = AI_PASSIVE;
+    error = getaddrinfo(localAddress_.c_str(), "0", &lhints, &lres);
+    if (error) {
+      string errStr = "TSocket::open() getaddrinfo() for local address " + localAddress_ + " "
+                      + string(THRIFT_GAI_STRERROR(error));
+      TOutput::instance()(errStr.c_str());
+      throw TTransportException(TTransportException::NOT_OPEN,
+                                "Could not resolve local address for client socket.");
+    }
+    hints.ai_family = lres->ai_family;
+    for (struct addrinfo* l = lres->ai_next; l; l = l->ai_next) {
+      if (l->ai_family != hints.ai_family) {
+        hints.ai_family = PF_UNSPEC;
+        break;
+      }
+    }
+    freeaddrinfo(lres);
+  }
 
   error = getaddrinfo(host_.c_str(), port, &hints, &res0);
 
@@ -714,6 +767,14 @@ bool TSocket::isUnixDomainSocket() const {
 
 void TSocket::setHost(string host) {
   host_ = host;
+}
+
+const string& TSocket::getLocalAddress() const {
+  return localAddress_;
+}
+
+void TSocket::setLocalAddress(string localAddress) {
+  localAddress_ = localAddress;
 }
 
 void TSocket::setPort(int port) {
