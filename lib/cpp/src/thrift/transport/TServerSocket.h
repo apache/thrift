@@ -114,6 +114,12 @@ public:
 
   void setKeepAlive(bool keepAlive) { keepAlive_ = keepAlive; }
 
+  /**
+   * Enable or disable TCP_NODELAY (disable Nagle's algorithm) on the listening
+   * socket, which accepted connections inherit. On by default; call before listen().
+   */
+  void setTcpNoDelay(bool tcpNoDelay) { tcpNoDelay_ = tcpNoDelay; }
+
   void setTcpSendBuffer(int tcpSendBuffer);
   void setTcpRecvBuffer(int tcpRecvBuffer);
 
@@ -179,6 +185,7 @@ private:
   int tcpSendBuffer_;
   int tcpRecvBuffer_;
   bool keepAlive_;
+  bool tcpNoDelay_ = true;
   bool listening_;
   // Rate limit for the accept() retry log message.
   std::chrono::steady_clock::time_point nextAcceptErrorLog_;

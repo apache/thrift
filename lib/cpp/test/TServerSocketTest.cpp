@@ -32,6 +32,7 @@
 #include <cerrno>
 #ifndef _WIN32
 #include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <sys/socket.h>
 #include <unistd.h>
 #endif
@@ -68,6 +69,41 @@ BOOST_AUTO_TEST_CASE(test_bind_to_address) {
   BOOST_CHECK_THROW(sock2.listen(), TTransportException);
   sock2.close();
 }
+
+#ifndef _WIN32
+static bool getNoDelay(THRIFT_SOCKET fd) {
+  int v = -1;
+  socklen_t len = sizeof(v);
+  BOOST_REQUIRE_EQUAL(0, getsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &v, &len));
+  return v != 0;
+}
+
+BOOST_AUTO_TEST_CASE(test_tcp_nodelay_default_on) {
+  TServerSocket server("127.0.0.1", 0);
+  server.listen();
+  TSocket client("127.0.0.1", server.getPort());
+  client.open();
+  BOOST_CHECK_EQUAL(true, getNoDelay(client.getSocketFD()));
+  shared_ptr<TTransport> accepted = server.accept();
+  BOOST_CHECK_EQUAL(true, getNoDelay(std::dynamic_pointer_cast<TSocket>(accepted)->getSocketFD()));
+  accepted->close();
+  server.close();
+}
+
+BOOST_AUTO_TEST_CASE(test_tcp_nodelay_can_be_disabled) {
+  TServerSocket server("127.0.0.1", 0);
+  server.setTcpNoDelay(false);
+  server.listen();
+  TSocket client("127.0.0.1", server.getPort());
+  client.setNoDelay(false);
+  client.open();
+  BOOST_CHECK_EQUAL(false, getNoDelay(client.getSocketFD()));
+  shared_ptr<TTransport> accepted = server.accept();
+  BOOST_CHECK_EQUAL(false, getNoDelay(std::dynamic_pointer_cast<TSocket>(accepted)->getSocketFD()));
+  accepted->close();
+  server.close();
+}
+#endif
 
 BOOST_AUTO_TEST_CASE(test_listen_invalid_port) {
   TServerSocket sock1(-1);
