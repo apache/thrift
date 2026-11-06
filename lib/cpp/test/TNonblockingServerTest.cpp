@@ -1093,4 +1093,55 @@ BOOST_FIXTURE_TEST_CASE(connection_refused_during_processing_is_not_touched_agai
   server->stop();
 }
 
+// A stop() that arrives while serve() is still creating its IO threads used to
+// be lost: stop() walked a thread list that was not complete yet, and a
+// secondary IO thread had no notification pipe to be told through. serve() then
+// ran on although stop() had returned. See THRIFT-5127.
+BOOST_AUTO_TEST_CASE(stop_right_after_serve_is_not_lost) {
+  struct ServeRunner : public Runnable {
+    explicit ServeRunner(const shared_ptr<server::TNonblockingServer>& s)
+      : server(s), done(false) {}
+    void run() override {
+      server->serve();
+      done = true;
+    }
+    shared_ptr<server::TNonblockingServer> server;
+    std::atomic<bool> done;
+  };
+
+  const int kAttempts = 200;
+  int lost = 0;
+  for (int attempt = 0; attempt < kAttempts; ++attempt) {
+    auto handler = make_shared<Handler>();
+    auto processor = make_shared<test::ParentServiceProcessor>(handler);
+    auto socket = make_shared<transport::TNonblockingServerSocket>(0);
+    auto server = make_shared<server::TNonblockingServer>(processor, socket);
+    server->setNumIOThreads(1 + attempt % 4);
+
+    auto runner = make_shared<ServeRunner>(server);
+    ThreadFactory factory(false);
+    shared_ptr<Thread> thread = factory.newThread(runner);
+    thread->start();
+    // Land the stop at different points of serve()'s start-up.
+    THRIFT_SLEEP_USEC((attempt * 37) % 1500);
+    server->stop();
+
+    bool stopped = false;
+    for (int i = 0; i < 100 && !(stopped = runner->done); ++i) {
+      THRIFT_SLEEP_USEC(10000);
+    }
+    if (!stopped) {
+      ++lost;
+      // Let the server go, so that the thread can be joined.
+      for (int i = 0; i < 100 && !runner->done; ++i) {
+        server->stop();
+        THRIFT_SLEEP_USEC(10000);
+      }
+    }
+    thread->join();
+  }
+  BOOST_CHECK_MESSAGE(lost == 0,
+                      "serve() ignored stop() in " << lost << " of " << kAttempts << " attempts");
+}
+
 BOOST_AUTO_TEST_SUITE_END()

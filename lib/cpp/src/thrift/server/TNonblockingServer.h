@@ -22,7 +22,9 @@
 
 #include <thrift/Thrift.h>
 #include <thrift/TConfiguration.h>
+#include <atomic>
 #include <memory>
+#include <mutex>
 #include <thrift/server/TServer.h>
 #include <thrift/transport/PlatformSocket.h>
 #include <thrift/transport/TBufferTransports.h>
@@ -172,6 +174,14 @@ private:
 
   // Vector of IOThread objects that will handle our IO
   std::vector<std::shared_ptr<TNonblockingIOThread> > ioThreads_;
+
+  /// Guards ioThreads_ while registerEvents() fills it, so that stop() from
+  /// another thread sees either none of the threads or all of them.
+  std::mutex ioThreadsMutex_;
+
+  /// Set by stop(), so that a stop() that arrives before the IO threads exist
+  /// is carried out once they do.
+  std::atomic<bool> stopRequested_{false};
 
   // Index of next IO Thread to be used (for round-robin)
   uint32_t nextIOThread_;
@@ -807,6 +817,9 @@ public:
   // Exits the event loop as soon as possible.
   void stop();
 
+  /// Forgets a stop() once the thread has been joined.
+  void clearStopRequest() { stopRequested_ = false; }
+
   // Ensures that the event-loop thread is fully finished and shut down.
   void join();
 
@@ -870,6 +883,10 @@ private:
   /// Set to true if this class is responsible for freeing the event base
   /// memory.
   bool ownEventBase_;
+
+  /// Set by stop(); the notification pipe it would otherwise use may not
+  /// exist yet.
+  std::atomic<bool> stopRequested_{false};
 
   /// Used with eventBase_ for connection events (only in listener thread)
   struct event serverEvent_;
