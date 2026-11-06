@@ -3983,12 +3983,17 @@ void t_cpp_generator::generate_process_function(t_service* tservice,
         << indent() << "}" << '\n';
 
     if (!tfunction->is_oneway()) {
-      out << '\n' << indent() << "::apache::thrift::TApplicationException x(e.what());" << '\n'
+      out << '\n'
+          << indent()
+          << "::apache::thrift::TApplicationException "
+             "x(::apache::thrift::TApplicationException::INTERNAL_ERROR, e.what());"
+          << '\n'
           << indent() << "oprot->writeMessageBegin(\"" << tfunction->get_name()
-          << "\", ::apache::thrift::protocol::T_EXCEPTION, seqid);" << '\n' << indent()
-          << "x.write(oprot);" << '\n' << indent() << "oprot->writeMessageEnd();" << '\n'
-          << indent() << "oprot->getTransport()->writeEnd();" << '\n' << indent()
-          << "oprot->getTransport()->flush();" << '\n';
+          << "\", ::apache::thrift::protocol::T_EXCEPTION, seqid);" << '\n'
+          << indent() << "x.write(oprot);" << '\n'
+          << indent() << "oprot->writeMessageEnd();" << '\n'
+          << indent() << "oprot->getTransport()->writeEnd();" << '\n'
+          << indent() << "oprot->getTransport()->flush();" << '\n';
     } else {
       out << '\n' << indent() << "oprot->getTransport()->onewayComplete();" << '\n';
     }
@@ -4240,15 +4245,22 @@ void t_cpp_generator::generate_process_function(t_service* tservice,
       // Handle the case where an undeclared exception is thrown
       out << " catch (std::exception& e) {" << '\n';
       indent_up();
-      out << indent() << "if (this->eventHandler_.get() != nullptr) {" << '\n' << indent()
-          << "  this->eventHandler_->handlerError(ctx, " << service_func_name << ");" << '\n'
-          << indent() << "}" << '\n' << '\n' << indent()
-          << "::apache::thrift::TApplicationException x(e.what());" << '\n' << indent()
-          << "oprot->writeMessageBegin(\"" << tfunction->get_name()
-          << "\", ::apache::thrift::protocol::T_EXCEPTION, seqid);" << '\n' << indent()
-          << "x.write(oprot);" << '\n' << indent() << "oprot->writeMessageEnd();" << '\n'
-          << indent() << "oprot->getTransport()->writeEnd();" << '\n' << indent()
-          << "oprot->getTransport()->flush();" << '\n' <<
+      out << indent() << "if (this->eventHandler_.get() != nullptr) {" << '\n'
+          << indent() << "  this->eventHandler_->handlerError(ctx, " << service_func_name << ");"
+          << '\n'
+          << indent() << "}" << '\n'
+          << '\n'
+          << indent()
+          << "::apache::thrift::TApplicationException "
+             "x(::apache::thrift::TApplicationException::INTERNAL_ERROR, e.what());"
+          << '\n'
+          << indent() << "oprot->writeMessageBegin(\"" << tfunction->get_name()
+          << "\", ::apache::thrift::protocol::T_EXCEPTION, seqid);" << '\n'
+          << indent() << "x.write(oprot);" << '\n'
+          << indent() << "oprot->writeMessageEnd();" << '\n'
+          << indent() << "oprot->getTransport()->writeEnd();" << '\n'
+          << indent() << "oprot->getTransport()->flush();" << '\n'
+          <<
           // We pass true to the cob here, since we did successfully write a
           // response, even though it is an exception response.
           // It looks like the argument is currently ignored, anyway.
