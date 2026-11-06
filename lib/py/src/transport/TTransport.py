@@ -209,6 +209,10 @@ class TBufferedTransport(TTransportBase, CReadableTransport):
         self.__trans.write(out)
         self.__trans.flush()
 
+    def reset(self):
+        """Drop the buffered, not yet flushed, write data."""
+        self.__wbuf = BytesIO()
+
     # Implement the CReadableTransport interface.
     @property
     def cstringio_buf(self):
@@ -355,6 +359,10 @@ class TFramedTransport(TTransportBase, CReadableTransport):
         self.__trans.write(buf)
         self.__trans.flush()
 
+    def reset(self):
+        """Drop the buffered, not yet flushed, write data."""
+        self.__wbuf = BytesIO()
+
     # Implement the CReadableTransport interface.
     @property
     def cstringio_buf(self):
@@ -496,6 +504,10 @@ class TSaslClientTransport(TTransportBase, CReadableTransport):
         encoded = self.sasl.wrap(data)
         self.transport.write(pack("!i", len(encoded)) + encoded)
         self.transport.flush()
+        self.__wbuf = BytesIO()
+
+    def reset(self):
+        """Drop the buffered, not yet flushed, write data."""
         self.__wbuf = BytesIO()
 
     def read(self, sz):

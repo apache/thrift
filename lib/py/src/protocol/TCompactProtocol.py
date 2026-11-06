@@ -143,14 +143,21 @@ class TCompactProtocol(TProtocolBase):
                  string_length_limit=DEFAULT_STRING_LENGTH_LIMIT,
                  container_length_limit=None):
         TProtocolBase.__init__(self, trans)
+        self.__reset_state()
+        self.string_length_limit = string_length_limit
+        self.container_length_limit = container_length_limit
+
+    def __reset_state(self):
         self.state = CLEAR
         self.__last_fid = 0
         self.__bool_fid = None
         self.__bool_value = None
         self.__structs = []
         self.__containers = []
-        self.string_length_limit = string_length_limit
-        self.container_length_limit = container_length_limit
+
+    def reset(self):
+        TProtocolBase.reset(self)
+        self.__reset_state()
 
     def _check_string_length(self, length):
         self._check_length(self.string_length_limit, length)

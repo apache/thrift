@@ -142,6 +142,10 @@ class THttpClient(TTransportBase):
     def write(self, buf):
         self.__wbuf.write(buf)
 
+    def reset(self):
+        """Drop the buffered, not yet flushed, write data."""
+        self.__wbuf = BytesIO()
+
     def flush(self):
         if self.isOpen():
             self.close()
