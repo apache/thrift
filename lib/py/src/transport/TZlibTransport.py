@@ -238,6 +238,10 @@ class TZlibTransport(TTransportBase, CReadableTransport):
         """
         self.__wbuf.write(buf)
 
+    def reset(self):
+        """Drop the buffered, not yet flushed, write data."""
+        self.__wbuf = BytesIO()
+
     def flush(self):
         """Flush any queued up data in the write buffer and ensure the
         compression buffer is flushed out to the underlying transport
