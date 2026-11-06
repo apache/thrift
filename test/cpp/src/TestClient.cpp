@@ -34,8 +34,10 @@
 #include <thrift/transport/TSocket.h>
 #include <thrift/transport/TSSLSocket.h>
 #include <thrift/transport/TZlibTransport.h>
+#ifdef HAVE_LIBEVENT
 #include <thrift/async/TEvhttpClientChannel.h>
 #include <thrift/server/TNonblockingServer.h> // <event.h>
+#endif
 
 #ifdef HAVE_STDINT_H
 #include <stdint.h>
@@ -123,6 +125,7 @@ uint64_t now() {
   return ret;
 }
 
+#ifdef HAVE_LIBEVENT
 static void testString_clientReturn(event_base* base,
                                     int testNr,
                                     ThriftTestCobClient* client) {
@@ -159,6 +162,8 @@ static void testVoid_clientReturn(event_base* base, ThriftTestCobClient* client)
     cout << "Error: " << exn.what() << '\n';
   }
 }
+
+#endif // HAVE_LIBEVENT
 
 // Workaround for absence of C++11 "auto" keyword.
 template <typename T>
@@ -395,6 +400,10 @@ int main(int argc, char** argv) {
   cout << '\n';
 
   if (transport_type.compare("evhttp") == 0) {
+#ifndef HAVE_LIBEVENT
+    cerr << "transport evhttp requires libevent, which this build lacks" << '\n';
+    return ERR_UNKNOWN;
+#else
     event_base* base = event_base_new();
     cout << "Libevent Version: " << event_get_version() << '\n';
     cout << "Libevent Method: " << event_base_get_method(base) << '\n';
@@ -413,6 +422,7 @@ int main(int argc, char** argv) {
 
     event_base_loop(base, 0);
     return 0;
+#endif
   }
 
   ThriftTestClient testClient(protocol);
