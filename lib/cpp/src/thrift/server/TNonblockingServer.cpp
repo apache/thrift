@@ -946,6 +946,13 @@ void TNonblockingServer::TConnection::checkIdleBufferMemLimit(size_t readLimit, 
     readBufferSize_ = 0;
   }
 
+  // largestWriteBufferSize_ only grows once a reply has been sent completely. A
+  // connection closed while its reply is still being written arrives here with
+  // that reply in outputTransport_ and the high-water mark not yet raised.
+  if (writeBufferSize_ > largestWriteBufferSize_) {
+    largestWriteBufferSize_ = writeBufferSize_;
+  }
+
   if (writeLimit > 0 && largestWriteBufferSize_ > writeLimit) {
     // just start over
     outputTransport_->resetBuffer(static_cast<uint32_t>(server_->getWriteBufferDefaultSize()));

@@ -39,6 +39,12 @@
 #include <cerrno>
 #include <new>
 
+// mallinfo2() arrived in glibc 2.33; elsewhere the heap is not measured.
+#if defined(__GLIBC__) && (__GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 33))
+#include <malloc.h>
+#define THRIFT_TEST_HAVE_MALLINFO2 1
+#endif
+
 #ifndef _WIN32
 #include <sys/resource.h>
 #include <sys/wait.h>
@@ -1091,6 +1097,116 @@ BOOST_FIXTURE_TEST_CASE(connection_refused_during_processing_is_not_touched_agai
   BOOST_CHECK(canCommunicate(port));
 
   server->stop();
+}
+
+// A connection whose reply cannot be written is closed and pooled with the
+// reply still in its output transport. Only a completed send raised
+// largestWriteBufferSize_, so checkIdleBufferMemLimit() saw 0 and kept the
+// whole reply allocated for as long as the pooled connection lives: a client
+// that times out and retries a large call piles up one reply per connection.
+// See THRIFT-5460.
+//
+// The reply here is far larger than the socket buffers, and the client closes
+// without reading it, so the server's write fails. The test measures heap in
+// use because TConnection exposes no buffer size, with glibc's mallinfo2(). On
+// other platforms only the second half runs: the pooled connection serves the
+// next client.
+BOOST_AUTO_TEST_CASE(failed_write_releases_the_output_buffer) {
+  struct CountingProcessor : public TProcessor {
+    explicit CountingProcessor(const shared_ptr<TProcessor>& delegate)
+      : calls_(0), delegate_(delegate) {}
+    bool process(shared_ptr<protocol::TProtocol> in,
+                 shared_ptr<protocol::TProtocol> out,
+                 void* connectionContext) override {
+      bool result = delegate_->process(in, out, connectionContext);
+      ++calls_;
+      return result;
+    }
+    std::atomic<int> calls_;
+    shared_ptr<TProcessor> delegate_;
+  };
+
+  struct Server : public Fixture {
+    using Fixture::server;
+    using Fixture::setProcessor;
+    using Fixture::startServer;
+  };
+
+  auto handler = make_shared<Handler>();
+  auto counting
+      = make_shared<CountingProcessor>(make_shared<test::ParentServiceProcessor>(handler));
+  Server fixture;
+  fixture.setProcessor(counting);
+  fixture.startServer(0);
+  int port = fixture.server->getListenPort();
+  BOOST_REQUIRE_GT(port, 0);
+
+#ifdef THRIFT_TEST_HAVE_MALLINFO2
+  auto heapInUse = []() {
+    struct mallinfo2 info = mallinfo2();
+    return static_cast<size_t>(info.uordblks) + static_cast<size_t>(info.hblkhd);
+  };
+#endif
+  auto awaitIdle = [&](size_t idle) {
+    for (int i = 0; i < 500 && fixture.server->getNumIdleConnections() != idle; ++i) {
+      THRIFT_SLEEP_USEC(10000);
+    }
+    BOOST_REQUIRE_EQUAL(fixture.server->getNumIdleConnections(), idle);
+  };
+
+  // Hand the server a string whose echo is a reply too large to be written to a
+  // peer that has gone away.
+  const size_t kReply = 8UL * 1024 * 1024;
+  {
+    auto socket = make_shared<transport::TSocket>("localhost", port);
+    socket->setRecvTimeout(10000);
+    socket->open();
+    test::ParentServiceClient client(
+        make_shared<protocol::TBinaryProtocol>(make_shared<transport::TFramedTransport>(socket)));
+    client.addString(std::string(kReply, 'x'));
+    socket->close();
+  }
+  awaitIdle(1);
+#ifdef THRIFT_TEST_HAVE_MALLINFO2
+  size_t before = heapInUse();
+#endif
+
+  // Ask for the reply and hang up without reading it. The connection stays
+  // active until the server has given up on the write, so the idle count
+  // returning to one marks the end of the failed send.
+  {
+    auto socket = make_shared<transport::TSocket>("localhost", port);
+    socket->open();
+    test::ParentServiceClient client(
+        make_shared<protocol::TBinaryProtocol>(make_shared<transport::TFramedTransport>(socket)));
+    client.send_getStrings();
+    for (int i = 0; i < 500 && counting->calls_ < 2; ++i) {
+      THRIFT_SLEEP_USEC(10000);
+    }
+    BOOST_REQUIRE_EQUAL(counting->calls_.load(), 2);
+    socket->close();
+  }
+  awaitIdle(1);
+#ifdef THRIFT_TEST_HAVE_MALLINFO2
+  size_t after = heapInUse();
+
+  // Allow for the transient allocations of the run, but not for a retained
+  // reply, which is kReply bytes.
+  BOOST_CHECK_MESSAGE(after < before + kReply / 2,
+                      "the pooled connection kept " << (after > before ? after - before : 0)
+                                                    << " bytes of an unsent reply");
+#else
+  BOOST_TEST_MESSAGE("heap use not checked: mallinfo2() needs glibc 2.33 or later");
+#endif
+
+  // The pooled connection serves the next client.
+  auto socket = make_shared<transport::TSocket>("localhost", port);
+  socket->setRecvTimeout(10000);
+  socket->open();
+  test::ParentServiceClient client(
+      make_shared<protocol::TBinaryProtocol>(make_shared<transport::TFramedTransport>(socket)));
+  client.addString("foo");
+  BOOST_CHECK_EQUAL(handler->strings_.back(), "foo");
 }
 
 BOOST_AUTO_TEST_SUITE_END()
