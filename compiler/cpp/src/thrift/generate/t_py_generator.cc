@@ -1918,11 +1918,22 @@ void t_py_generator::generate_service_remote(t_service* tservice) {
   f_remote <<
     "#!/usr/bin/env python" << '\n' <<
     py_autogen_comment() << '\n' <<
+    "import os" << '\n' <<
     "import sys" << '\n' <<
     "import pprint" << '\n' <<
     "from urllib.parse import urlparse" << '\n' <<
     "from thrift.transport import TTransport, TSocket, TSSLSocket, THttpClient" << '\n' <<
     "from thrift.protocol.TBinaryProtocol import TBinaryProtocol" << '\n' << '\n';
+
+  // The script sits in the package directory (pkg/sub for "namespace py pkg.sub"),
+  // so the output root that the module imports below resolve against is as many
+  // directories up as the module has parts.
+  size_t module_depth = 1 + std::count(module_.begin(), module_.end(), '.');
+  f_remote << "sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__)";
+  for (size_t i = 0; i < module_depth; ++i) {
+    f_remote << ", os.pardir";
+  }
+  f_remote << ")))" << '\n' << '\n';
 
   f_remote <<
     "from " << module_ << " import " << maybe_escape_identifier(service_name_) << '\n' <<
