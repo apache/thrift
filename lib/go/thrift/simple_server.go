@@ -26,6 +26,7 @@ import (
 	"log/slog"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 )
 
@@ -291,12 +292,17 @@ func (p *TSimpleServer) Stop() error {
 	return nil
 }
 
-// If err is actually EOF or NOT_OPEN, return nil, otherwise return err as-is.
+// If err is actually EOF, NOT_OPEN, EPIPE or ECONNRESET, return nil, otherwise return err as-is.
 func treatEOFErrorsAsNil(err error) error {
 	if err == nil {
 		return nil
 	}
 	if errors.Is(err, io.EOF) {
+		return nil
+	}
+	// EPIPE and ECONNRESET mean the client hung up before the response was
+	// written, which is as routine as EOF and equally noisy under load.
+	if errors.Is(err, syscall.EPIPE) || errors.Is(err, syscall.ECONNRESET) {
 		return nil
 	}
 	// NOT_OPEN returned by processor.Process is usually caused by client
