@@ -8,59 +8,44 @@ Thank you for your interest in contributing to the Apache Thrift project!  Infor
 
 ## GitHub pull requests ##
 
-This is the preferred method of submitting changes.  When you submit a pull request through github,
-it activates the continuous integration (CI) build systems at Appveyor and Travis to build your changesxi
-on a variety of Linux and Windows configurations and run all the test suites.  Follow these requirements 
-for a successful pull request:
+We prefer GitHub pull requests. Start by searching [Apache Thrift Jira](https://issues.apache.org/jira/browse/THRIFT)
+for an existing ticket. Create one for a significant change if none exists.
+Trivial fixes such as typos and compiler warnings do not need a ticket.
 
- 1. All significant changes require an [Apache Jira THRIFT Issue](http://issues.apache.org/jira/browse/THRIFT) ticket.  Trivial changes such as fixing a typo or a compiler warning do not.
+1. Fork [apache/thrift](https://github.com/apache/thrift), clone your fork and create a
+   branch. Use the ticket key as the branch name when possible.
+2. Include tests for your change. For a bug fix, write a test that reproduces the problem
+   before applying the fix. Follow the [coding standards](doc/coding_standards.md)
+   and run `make style` for the languages it covers.
+3. [Squash your changes](#squash-your-changes) into one commit per issue. Use the same
+   summary for the commit subject and the PR title, starting with the Jira key if you have
+   one. For code changes, list the affected languages on the next line, separated by commas.
 
- 1. All pull requests should contain a single commit per issue, or we will ask you to squash it.
- 1. The pull request title must begin with the Jira THRIFT ticket identifier if it has an associated ticket, for example:
+       THRIFT-9999: Fix connection timeout handling
+       Client: cpp,java
 
-        THRIFT-9999: an example pull request title
-        
- 1. Commit messages must follow this pattern for code changes (deviations will not be merged):
-        
-        THRIFT-9999: [summary of fix, one line if possible]
-        Client: [language(s) affected, comma separated, for example: "cpp,erl,perl"]
-
-Instructions:
-
- 1. Create a fork in your GitHub account of http://github.com/apache/thrift
- 1. Clone the fork to your development system.
- 1. Create a branch for your changes (best practice is issue as branch name, e.g. THRIFT-9999).
- 1. Modify the source to include the improvement/bugfix, and:
-
-    * Remember to provide *tests* for all submitted changes!
-    * Use test-driven development (TDD): add a test that will isolate the bug *before* applying the change that fixes it.
-    * Verify that you follow [Thrift Coding Standards](/docs/coding_standards) (you can run 'make style', which ensures proper format for some languages).
-    * [*optional*] Verify that your change works on other platforms by adding a GitHub service hook to [Travis CI](http://docs.travis-ci.com/user/getting-started/#Step-one%3A-Sign-in) and [AppVeyor](http://www.appveyor.com/docs).  You can use this technique to run the Thrift CI jobs in your account to check your changes before they are made public.  Every GitHub pull request into Thrift will run the full CI build and test suite on your changes.
-
- 1. Squash your changes to a single commit.  This maintains clean change history.
- 1. Commit and push changes to your branch (please use issue name and description as commit title, e.g. "THRIFT-9999: make it perfect"), with the affected languages on the next line of the description.
- 1. Use GitHub to create a pull request going from your branch to apache:master.  Ensure that the Jira ticket number is at the beginning of the title of your pull request, same as the commit title.
- 1. Wait for other contributors or committers to review your new addition, and for a CI build to complete.
- 1. Wait for a committer to commit your patch.  You can nudge the committers if necessary by sending a message to the [Apache Thrift mailing list](https://thrift.apache.org/mailing).
+4. Push your branch and open a PR against `apache:master`. Use the
+   [PR template](.github/pull_request_template.md) to describe the problem and the fix.
+   Adapt the headings to the change. See [AI generated content](#ai-generated-content)
+   for attribution.
+5. Check the CI results and respond to review comments. A committer merges the PR.
+   If you need a review, you can ask on the [Thrift mailing list](https://thrift.apache.org/mailing).
 
 ## If you want to build the project locally ##
 
-For Windows systems, see our detailed instructions on the [CMake README](/build/cmake/README.md).
-
-For Windows Native C++ builds, see our detailed instructions on the [WinCPP README](/build/wincpp/README.md).
-
-For unix systems, see our detailed instructions on the [Docker README](/build/docker/README.md).
+- Windows builds with Visual Studio: [CMake README](build/cmake/README.md)
+- Native C++ on Windows: [C++ README](lib/cpp/README.md#using-thrift-with-c-on-windows)
+- Unix builds with Docker: [Docker README](build/docker/README.md)
 
 ## If you want to review open issues... ##
 
  1. Review the [GitHub Pull Request Backlog](https://github.com/apache/thrift/pulls).  Code reviews are open to all.
- 2. Review the [Jira issue tracker](http://issues.apache.org/jira/browse/THRIFT).  You can search for tickets relating to languages you are interested in or currently using with thrift, for example a Jira search (Issues -> Search For Issues) query of ``project = THRIFT AND component in ("Erlang - Library") and status not in (resolved, closed)`` will locate all the open Erlang Library issues.
+ 2. Review the [Jira issue tracker](https://issues.apache.org/jira/browse/THRIFT).  You can search for tickets relating to languages you are interested in or currently using with thrift, for example a Jira search (Issues -> Search For Issues) query of ``project = THRIFT AND component in ("Erlang - Library") and status not in (resolved, closed)`` will locate all the open Erlang Library issues.
 
 ## If you discovered a defect... ##
 
- 1. Check to see if the issue is already in the [Jira issue tracker](http://issues.apache.org/jira/browse/THRIFT).
- 1. If not, create a ticket describing the change you're proposing in the Jira issue tracker.
- 1. Contribute your code changes using the GitHub pull request method:
+Follow the [GitHub pull request steps](#github-pull-requests) to find or file a ticket
+and submit a fix. For security reports, follow [SECURITY.md](SECURITY.md).
 
 ## Contributing via Patch ##
 
@@ -76,47 +61,49 @@ Sometimes committers may ask you to take actions in your pull requests.  Here ar
 
 ### Squash your changes ###
 
-If you have not submitted a pull request yet, or if you have not yet rebased your existing pull request, you can squash all your commits down to a single commit.  This makes life easier for the committers.  If your pull request on GitHub has more than one commit, you should do this.
+On your feature branch, run `git log` to count your commits, then run
+`git rebase -i HEAD~N`, replacing `N` with that count. Leave the first commit as
+`pick` and change the others to `fixup`. Check that the resulting commit message
+includes the required language and attribution lines.
 
-1. Use the command ``git log`` to identify how many commits you made since you began.
-2. Use the command ``git rebase -i HEAD~N`` where N is the number of commits.
-3. Leave "pull" in the first line.
-4. Change all other lines from "pull" to "fixup".
-5. All your changes are now in a single commit.
-
-If you already have a pull request outstanding, you will need to do a "force push" to overwrite it since you changed your commit history:
-
-    git push -u origin THRIFT-9999 --force
+If the PR is already open, [update the PR branch](#update-the-pr-branch) after you finish rewriting history.
 
 A more detailed walkthrough of a squash can be found at [Git Ready](http://gitready.com/advanced/2009/02/10/squashing-commits-with-rebase.html).
 
 ### Rebase your pull request ###
 
-If your pull request has a conflict with master, it needs to be rebased:
+To resolve conflicts with master, rebase your feature branch on the latest upstream commit.
 
     git checkout THRIFT-9999
-    git rebase upstream master
-      (resolve any conflicts, make sure it builds)
-    git push -u origin THRIFT-9999 --force
+    git fetch upstream
+    git rebase upstream/master
+
+Resolve any conflicts, run the tests and [update the PR branch](#update-the-pr-branch).
 
 ### Fix a bad merge ###
 
-If your pull request contains commits that are not yours, then you should use the following technique to fix the bad merge in your branch:
+If your branch includes unrelated commits, create a clean branch from `upstream/master`
+and cherry-pick only your commits in chronological order.
 
-    git checkout master
-    git pull upstream master
-    git checkout -b THRIFT-9999-take-2
-    git cherry-pick ...
-        (pick only your commits from your original pull request in ascending chronological order)
-    squash your changes to a single commit if there is more than one (see above)
-    git push -u origin THRIFT-9999-take-2:THRIFT-9999
+    git fetch upstream
+    git checkout -b THRIFT-9999-take-2 upstream/master
+    git cherry-pick <oldest-commit> <next-commit>
 
-This procedure will apply only your commits in order to the current master, then you will squash them to a single commit, and then you force push your local THRIFT-9999-take-2 into remote THRIFT-9999 which represents your pull request, replacing all the commits with the new one.
+[Squash your changes](#squash-your-changes) if needed. Push the replacement branch
+to the original PR branch as described below.
+
+### Update the PR branch ###
+
+After rewriting history, check that the current branch contains the changes you want
+to publish. To update an existing PR from your fork's `THRIFT-9999` branch, run:
+
+    git push --force-with-lease origin HEAD:THRIFT-9999
+
+If the lease fails, check what changed on the remote branch before trying again.
 
 ## AI generated content ##
 
-The [ASF Generative Tooling Guidance](https://www.apache.org/legal/generative-tooling.html) serves as a great summary. It also outlines potential issues that come with generative tools. For the reasons set out in this document, but also to make it absolutely clear to the reviewers, we strongly recommend using either the `Generated-by:` (as recommended by the linked ASF source) or `Co-Authored-By:` clause (widely adopted common practice, e.g. [here](https://issues.apache.org/jira/browse/SPARK-25018) and [here](https://archive.kernel.org/oldwiki/git.wiki.kernel.org/index.php/CommitMessageConventions.html)) in commits and pull requests, if applicable.
-
-----
-
- 
+Follow the [ASF Generative Tooling Guidance](https://www.apache.org/legal/generative-tooling.html).
+For AI-assisted changes, we strongly recommend a `Generated-by:` or `Co-Authored-By:`
+trailer in the commit. Name the tool and version in the PR description, or say that
+no AI was used. Keep session and conversation links out of both.
