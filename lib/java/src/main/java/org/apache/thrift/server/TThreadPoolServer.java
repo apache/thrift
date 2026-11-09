@@ -269,12 +269,7 @@ public class TThreadPoolServer extends TServer {
         if (eventHandler.isPresent()) {
           eventHandler.get().deleteContext(connectionContext, inputProtocol, outputProtocol);
         }
-        if (inputTransport != null) {
-          inputTransport.close();
-        }
-        if (outputTransport != null) {
-          outputTransport.close();
-        }
+        closeClientTransports(client_, inputTransport, outputTransport);
         if (client_.isOpen()) {
           client_.close();
         }
