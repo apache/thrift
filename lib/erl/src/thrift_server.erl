@@ -36,6 +36,10 @@
 
 -define(SERVER, ?MODULE).
 
+%% How long to wait before accepting again after an accept that failed for
+%% want of file descriptors or memory, in milliseconds.
+-define(ACCEPT_RETRY_DELAY, 100).
+
 -record(state, {
     listen_socket :: gen_tcp:socket(),
     acceptor_ref :: term(),
@@ -135,16 +139,23 @@ handle_info(
     case set_sockopt(ListenSocket, ClientSocket) of
         ok ->
             %% New client connected - start processor
-            start_processor(ClientSocket, Service, Handler),
-            {ok, NewRef} = prim_inet:async_accept(ListenSocket, -1),
-            {noreply, State#state{acceptor_ref = NewRef}};
+            start_processor(ClientSocket, Service, Handler);
         {error, Reason} ->
+            %% set_sockopt/2 has closed the client socket. If the listen
+            %% socket is at fault, the next accept says so.
             error_logger:error_msg(
                 "Couldn't set socket opts: ~p~n",
                 [Reason]
-            ),
-            {stop, Reason, State}
-    end;
+            )
+    end,
+    accept_next(State);
+handle_info(
+    {inet_async, ListenSocket, Ref, {error, _} = Error},
+    State = #state{listen_socket = ListenSocket, acceptor_ref = Ref}
+) ->
+    accept_failed(Error, State);
+handle_info(accept_retry, State = #state{acceptor_ref = undefined}) ->
+    accept_next(State);
 handle_info({inet_async, _ListenSocket, _Ref, Error}, State) ->
     error_logger:error_msg("Error in acceptor: ~p~n", [Error]),
     {stop, Error, State};
@@ -171,6 +182,39 @@ code_change(_OldVsn, State, _Extra) ->
 %%--------------------------------------------------------------------
 %%% Internal functions
 %%--------------------------------------------------------------------
+accept_next(State = #state{listen_socket = ListenSocket}) ->
+    case prim_inet:async_accept(ListenSocket, -1) of
+        {ok, Ref} ->
+            {noreply, State#state{acceptor_ref = Ref}};
+        {error, _} = Error ->
+            accept_failed(Error, State)
+    end.
+
+%% An accept fails either in the inet_async message or when it is started.
+accept_failed({error, Reason} = Error, State) ->
+    error_logger:error_msg("Error in acceptor: ~p~n", [Error]),
+    case accept_error(Reason) of
+        retry ->
+            accept_next(State);
+        retry_later ->
+            _ = erlang:send_after(?ACCEPT_RETRY_DELAY, self(), accept_retry),
+            {noreply, State#state{acceptor_ref = undefined}};
+        stop ->
+            {stop, Error, State}
+    end.
+
+%% What a failed accept means for the listener. The connection that was being
+%% accepted is gone, or the process is out of file descriptors or memory for
+%% the moment; neither says anything about the listen socket. Any other error,
+%% a closed listen socket among them, ends the server as before.
+accept_error(econnaborted) -> retry;
+accept_error(eintr) -> retry;
+accept_error(emfile) -> retry_later;
+accept_error(enfile) -> retry_later;
+accept_error(enobufs) -> retry_later;
+accept_error(enomem) -> retry_later;
+accept_error(_) -> stop.
+
 set_sockopt(ListenSocket, ClientSocket) ->
     true = inet_db:register_socket(ClientSocket, inet_tcp),
     case
