@@ -78,12 +78,34 @@ where
     /// Create a `TFramedTransport` with an internal read buffer
     /// of size `read_capacity` that wraps the given `TIoChannel`.
     pub fn with_capacity(read_capacity: usize, channel: C) -> TFramedReadTransport<C> {
+        TFramedReadTransport::with_capacity_and_config(
+            read_capacity,
+            channel,
+            TConfiguration::default(),
+        )
+    }
+
+    /// Create a `TFramedReadTransport` with a default-sized internal
+    /// read buffer that wraps the given `TIoChannel` and accepts frames
+    /// up to `config.max_frame_size()`.
+    pub fn with_config(channel: C, config: TConfiguration) -> TFramedReadTransport<C> {
+        TFramedReadTransport::with_capacity_and_config(READ_CAPACITY, channel, config)
+    }
+
+    /// Create a `TFramedReadTransport` with an internal read buffer
+    /// of size `read_capacity` that wraps the given `TIoChannel` and
+    /// accepts frames up to `config.max_frame_size()`.
+    pub fn with_capacity_and_config(
+        read_capacity: usize,
+        channel: C,
+        config: TConfiguration,
+    ) -> TFramedReadTransport<C> {
         TFramedReadTransport {
             buf: vec![0; read_capacity], // FIXME: do I actually have to do this?
             pos: 0,
             cap: 0,
             chan: channel,
-            config: TConfiguration::default(),
+            config,
         }
     }
 }
@@ -135,18 +157,29 @@ where
 
 /// Factory for creating instances of `TFramedReadTransport`.
 #[derive(Default)]
-pub struct TFramedReadTransportFactory;
+pub struct TFramedReadTransportFactory {
+    config: TConfiguration,
+}
 
 impl TFramedReadTransportFactory {
     pub fn new() -> TFramedReadTransportFactory {
-        TFramedReadTransportFactory {}
+        TFramedReadTransportFactory::with_config(TConfiguration::default())
+    }
+
+    /// Create a factory whose transports accept frames up to
+    /// `config.max_frame_size()`.
+    pub fn with_config(config: TConfiguration) -> TFramedReadTransportFactory {
+        TFramedReadTransportFactory { config }
     }
 }
 
 impl TReadTransportFactory for TFramedReadTransportFactory {
     /// Create a `TFramedReadTransport`.
     fn create(&self, channel: Box<dyn Read + Send>) -> Box<dyn TReadTransport + Send> {
-        Box::new(TFramedReadTransport::new(channel))
+        Box::new(TFramedReadTransport::with_config(
+            channel,
+            self.config.clone(),
+        ))
     }
 }
 /// Transport that writes framed messages.
@@ -265,6 +298,52 @@ mod tests {
     use crate::transport::mem::TBufferChannel;
 
     // FIXME: test a forced reserve
+
+    fn eight_byte_frame_limit() -> TConfiguration {
+        TConfiguration::builder()
+            .max_frame_size(Some(8))
+            .build()
+            .unwrap()
+    }
+
+    #[test]
+    fn must_apply_configured_frame_size_limit() {
+        let mut c = TBufferChannel::with_capacity(16, 16);
+        c.set_readable_bytes(&[
+            0x00, 0x00, 0x00, 0x09, /* message size */
+            0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, /* message body */
+        ]);
+        let mut t = TFramedReadTransport::with_config(c, eight_byte_frame_limit());
+
+        let err = t.read(&mut [0; 16]).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+    }
+
+    #[test]
+    fn must_read_frame_at_configured_frame_size_limit() {
+        let mut c = TBufferChannel::with_capacity(16, 16);
+        c.set_readable_bytes(&[
+            0x00, 0x00, 0x00, 0x08, /* message size */
+            0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, /* message body */
+        ]);
+        let mut t = TFramedReadTransport::with_capacity_and_config(2, c, eight_byte_frame_limit());
+
+        assert_eq!(t.read(&mut [0; 16]).unwrap(), 8);
+    }
+
+    #[test]
+    fn must_pass_configured_frame_size_limit_through_factory() {
+        let mut c = TBufferChannel::with_capacity(16, 16);
+        c.set_readable_bytes(&[
+            0x00, 0x00, 0x00, 0x09, /* message size */
+            0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, /* message body */
+        ]);
+        let factory = TFramedReadTransportFactory::with_config(eight_byte_frame_limit());
+        let mut t = factory.create(Box::new(c));
+
+        let err = t.read(&mut [0; 16]).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+    }
 
     #[test]
     fn must_read_message_smaller_than_initial_buffer_size() {
