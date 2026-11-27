@@ -166,10 +166,11 @@ public:
     }
 
     // Extract the service name. Empty pieces are skipped, so "Service::method"
-    // splits the same way as "Service:method".
+    // splits the same way as "Service:method". A third piece already makes
+    // the name invalid, so the rest of it is not split.
     std::vector<std::string> tokens;
     std::string::size_type start = 0;
-    while (start < name.size()) {
+    while (start < name.size() && tokens.size() < 3) {
       std::string::size_type end = name.find(':', start);
       if (end == std::string::npos) {
         end = name.size();

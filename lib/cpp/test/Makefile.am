@@ -107,6 +107,7 @@ check_PROGRAMS = \
 	TInterruptTest \
 	TServerIntegrationTest \
 	TServerExceptionTest \
+	TMultiplexedProcessorTest \
 	SecurityTest \
 	SecurityFromBufferTest \
 	ZlibTest \
@@ -210,6 +211,13 @@ TServerExceptionTest_LDADD = \
   libtestgencpp.la \
   libprocessortest.la \
   libboosttestframework.la
+
+TMultiplexedProcessorTest_SOURCES = \
+	TMultiplexedProcessorTest.cpp
+
+TMultiplexedProcessorTest_LDADD = \
+  libboosttestframework.la \
+  $(top_builddir)/lib/cpp/libthrift.la
 
 SecurityTest_SOURCES = \
 	SecurityTest.cpp

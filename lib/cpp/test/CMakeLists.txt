@@ -183,6 +183,11 @@ if (NOT MSVC AND NOT ${CMAKE_SYSTEM_NAME} MATCHES "Darwin" AND NOT ${CMAKE_SYSTE
 endif ()
 add_test(NAME TServerExceptionTest COMMAND TServerExceptionTest)
 
+add_executable(TMultiplexedProcessorTest TMultiplexedProcessorTest.cpp)
+target_link_libraries(TMultiplexedProcessorTest boosttestframework)
+target_link_libraries(TMultiplexedProcessorTest thrift)
+add_test(NAME TMultiplexedProcessorTest COMMAND TMultiplexedProcessorTest)
+
 if(WITH_ZLIB)
 include_directories(SYSTEM "${ZLIB_INCLUDE_DIRS}")
 add_executable(TransportTest TransportTest.cpp)
