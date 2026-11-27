@@ -318,3 +318,42 @@ func TestErrAbandonRequest(t *testing.T) {
 		t.Error("errors.Is(context.Canceled, ErrAbandonRequest) returned true")
 	}
 }
+
+// TestAcceptLoopLogsProcessingErrorWithoutLogContext starts the server the way
+// an application that owns the listener does, with Listen and AcceptLoop and
+// no call to SetLogContext or Serve, and has the processor fail with a
+// transport error, which TSimpleServer logs.
+func TestAcceptLoopLogsProcessingErrorWithoutLogContext(t *testing.T) {
+	ln, err := net.Listen("tcp", "localhost:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	processed := make(chan struct{})
+	proc := &mockProcessor{
+		ProcessFunc: func(TProtocol, TProtocol) (bool, TException) {
+			defer close(processed)
+			return false, NewTTransportException(UNKNOWN_TRANSPORT_EXCEPTION, "processing failed")
+		},
+	}
+	server := NewTSimpleServer2(proc, &TServerSocket{listener: ln})
+	if err := server.Listen(); err != nil {
+		t.Fatal(err)
+	}
+	go server.AcceptLoop()
+
+	conn, err := net.Dial("tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+
+	select {
+	case <-processed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the processor was not called")
+	}
+	// Stop waits for the connection goroutine, which logs the error.
+	if err := server.Stop(); err != nil {
+		t.Errorf("Stop returned %v", err)
+	}
+}

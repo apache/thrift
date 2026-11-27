@@ -186,8 +186,8 @@ func (p *TSimpleServer) SetLogger(_ Logger) {}
 // SetLogContext sets the context to be used when logging errors inside
 // TSimpleServer.
 //
-// If this is not called before calling Serve, context.Background() will be
-// used.
+// If this is not called before calling Serve or AcceptLoop,
+// context.Background() will be used.
 func (p *TSimpleServer) SetLogContext(ctx context.Context) {
 	p.logContext.Store(&ctx)
 }
@@ -213,8 +213,13 @@ func (p *TSimpleServer) innerAccept() (int32, error) {
 			defer cancel()
 			defer client.Close()
 			if err := p.processRequests(client); err != nil {
-				ctx := p.logContext.Load()
-				slog.ErrorContext(*ctx, "error processing request", "err", err)
+				// AcceptLoop is exported, so the server can get here
+				// without Serve or SetLogContext having stored a context.
+				logCtx := context.Background()
+				if stored := p.logContext.Load(); stored != nil {
+					logCtx = *stored
+				}
+				slog.ErrorContext(logCtx, "error processing request", "err", err)
 			}
 		}()
 
