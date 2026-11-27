@@ -308,10 +308,18 @@ public class THttpClient extends TEndpointTransport {
         customHeaders_.forEach(post::addHeader);
       }
       post.setEntity(new ByteArrayEntity(data, null));
-      inputStream_ = client.execute(this.host, post, new THttpClientResponseHandler());
+      inputStream_ =
+          client.execute(
+              this.host,
+              post,
+              new THttpClientResponseHandler(getConfiguration().getMaxMessageSize(), post::abort));
     } catch (IOException ioe) {
       // Abort method so the connection gets released back to the connection manager
       post.abort();
+      if (ioe.getCause() instanceof TTransportException) {
+        // the response handler refused the response
+        throw (TTransportException) ioe.getCause();
+      }
       throw new TTransportException(ioe);
     } finally {
       resetConsumedMessageSize(-1);

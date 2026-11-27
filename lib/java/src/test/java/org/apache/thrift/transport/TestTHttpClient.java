@@ -37,6 +37,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.zip.GZIPOutputStream;
 import org.apache.hc.client5.http.HttpRoute;
 import org.apache.hc.client5.http.config.RequestConfig;
 import org.apache.hc.client5.http.cookie.StandardCookieSpec;
@@ -50,6 +51,7 @@ import org.apache.hc.core5.http.ConnectionRequestTimeoutException;
 import org.apache.hc.core5.http.HttpHost;
 import org.apache.hc.core5.util.TimeValue;
 import org.apache.hc.core5.util.Timeout;
+import org.apache.thrift.TConfiguration;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -94,6 +96,68 @@ public class TestTHttpClient {
           exchange.sendResponseHeaders(200, REPLY.length);
           try (OutputStream body = exchange.getResponseBody()) {
             body.write(REPLY);
+          }
+        });
+    // answers with as many bytes as the query string names, with or without a Content-Length
+    for (String path : new String[] {"/sized", "/chunked"}) {
+      server.createContext(
+          path,
+          exchange -> {
+            try (InputStream body = exchange.getRequestBody()) {
+              byte[] buffer = new byte[1024];
+              while (body.read(buffer) != -1) {
+                // drain the request
+              }
+            }
+            byte[] reply = new byte[Integer.parseInt(exchange.getRequestURI().getQuery())];
+            exchange.sendResponseHeaders(200, path.equals("/sized") ? reply.length : 0);
+            try (OutputStream body = exchange.getResponseBody()) {
+              body.write(reply);
+            } catch (IOException e) {
+              // the client is free to stop reading
+            }
+          });
+    }
+    // answers with a body that goes on for as long as the client reads it
+    server.createContext(
+        "/endless",
+        exchange -> {
+          try (InputStream body = exchange.getRequestBody()) {
+            byte[] buffer = new byte[1024];
+            while (body.read(buffer) != -1) {
+              // drain the request
+            }
+          }
+          exchange.sendResponseHeaders(200, 0);
+          byte[] block = new byte[8192];
+          try (OutputStream body = exchange.getResponseBody()) {
+            while (!Thread.currentThread().isInterrupted()) {
+              body.write(block);
+            }
+          } catch (IOException e) {
+            // the client stopped reading
+          }
+        });
+    // answers with a gzip body that goes on for as long as the client reads it
+    server.createContext(
+        "/endless-gzip",
+        exchange -> {
+          try (InputStream body = exchange.getRequestBody()) {
+            byte[] buffer = new byte[1024];
+            while (body.read(buffer) != -1) {
+              // drain the request
+            }
+          }
+          exchange.getResponseHeaders().add("Content-Encoding", "gzip");
+          exchange.sendResponseHeaders(200, 0);
+          byte[] block = new byte[8192];
+          try (OutputStream body = new GZIPOutputStream(exchange.getResponseBody(), true)) {
+            while (!Thread.currentThread().isInterrupted()) {
+              body.write(block);
+              body.flush();
+            }
+          } catch (IOException e) {
+            // the client stopped reading
           }
         });
     server.start();
@@ -207,6 +271,75 @@ public class TestTHttpClient {
             });
       } finally {
         pool.release(held, null, TimeValue.ZERO_MILLISECONDS);
+      }
+    }
+  }
+
+  private static final int MAX_MESSAGE_SIZE = 4096;
+
+  private THttpClient boundedTransport(CloseableHttpClient client, String path, int replySize)
+      throws TTransportException {
+    TConfiguration config =
+        new TConfiguration(
+            MAX_MESSAGE_SIZE, MAX_MESSAGE_SIZE, TConfiguration.DEFAULT_RECURSION_DEPTH);
+    String url = "http://localhost:" + server.getAddress().getPort() + path + "?" + replySize;
+    return new THttpClient(config, url, client);
+  }
+
+  private void assertReplyIsRefused(String path) throws Exception {
+    try (CloseableHttpClient client = clientWithoutContentCompression()) {
+      THttpClient transport = boundedTransport(client, path, 16 * MAX_MESSAGE_SIZE);
+      transport.write(REQUEST);
+      TTransportException e = assertThrows(TTransportException.class, transport::flush);
+      assertEquals(TTransportException.MESSAGE_SIZE_LIMIT, e.getType());
+    }
+  }
+
+  @Test
+  public void testReplyOverMaxMessageSizeIsRefused() throws Exception {
+    assertReplyIsRefused("/sized");
+  }
+
+  @Test
+  public void testReplyOverMaxMessageSizeWithoutContentLengthIsRefused() throws Exception {
+    assertReplyIsRefused("/chunked");
+  }
+
+  @Test
+  public void testReplyOverMaxMessageSizeIsNotReadToItsEnd() throws Exception {
+    try (CloseableHttpClient client = clientWithoutContentCompression()) {
+      THttpClient transport = boundedTransport(client, "/endless", 0);
+      transport.write(REQUEST);
+      TTransportException e =
+          assertTimeoutPreemptively(
+              Duration.ofSeconds(10),
+              () -> assertThrows(TTransportException.class, transport::flush));
+      assertEquals(TTransportException.MESSAGE_SIZE_LIMIT, e.getType());
+    }
+  }
+
+  @Test
+  public void testCompressedReplyOverMaxMessageSizeIsNotReadToItsEnd() throws Exception {
+    try (CloseableHttpClient client = HttpClients.createDefault()) {
+      THttpClient transport = boundedTransport(client, "/endless-gzip", 0);
+      transport.write(REQUEST);
+      TTransportException e =
+          assertTimeoutPreemptively(
+              Duration.ofSeconds(10),
+              () -> assertThrows(TTransportException.class, transport::flush));
+      assertEquals(TTransportException.MESSAGE_SIZE_LIMIT, e.getType());
+    }
+  }
+
+  @Test
+  public void testReplyAtMaxMessageSizeIsRead() throws Exception {
+    for (String path : new String[] {"/sized", "/chunked"}) {
+      try (CloseableHttpClient client = clientWithoutContentCompression()) {
+        THttpClient transport = boundedTransport(client, path, MAX_MESSAGE_SIZE);
+        transport.write(REQUEST);
+        transport.flush();
+        byte[] reply = new byte[MAX_MESSAGE_SIZE];
+        assertEquals(MAX_MESSAGE_SIZE, transport.readAll(reply, 0, reply.length));
       }
     }
   }
