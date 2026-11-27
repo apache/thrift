@@ -31,6 +31,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use ReflectionProperty;
 use Thrift\Exception\TTransportException;
 use Thrift\Transport\TCurlClient;
+use Thrift\Transport\TFramedTransport;
 
 class TCurlClientTest extends TestCase
 {
@@ -93,8 +94,48 @@ class TCurlClientTest extends TestCase
 
         $response = $transport->read(5);
         $this->assertEquals('67890', $response);
-        # The response does not cleaned after reading full answer, maybe it should be fixed
-        $this->assertEquals('67890', $transport->read(5));
+    }
+
+    public function testReadReturnsTheEndOfTheResponseOnlyOnce()
+    {
+        $transport = new TCurlClient('localhost');
+
+        (new ReflectionProperty($transport, 'response'))->setValue($transport, '1234567890');
+
+        $this->assertEquals('1234567', $transport->read(7));
+        $this->assertEquals('890', $transport->read(7));
+
+        $this->expectException(TTransportException::class);
+        $this->expectExceptionMessage('TCurlClient could not read 7 bytes');
+
+        $transport->read(7);
+    }
+
+    public function testBaseReadAllEndsOnceTheResponseIsUsedUp()
+    {
+        $transport = new TFramedTransport(new TCurlClient('localhost'), false, true);
+
+        $curl = (new ReflectionProperty(TFramedTransport::class, 'transport'))->getValue($transport);
+        (new ReflectionProperty($curl, 'response'))->setValue($curl, '1234567890');
+
+        $this->expectException(TTransportException::class);
+
+        $transport->readAll(11);
+    }
+
+    public function testReadAllFailsOnceTheResponseIsUsedUp()
+    {
+        $transport = new TCurlClient('localhost');
+
+        (new ReflectionProperty($transport, 'response'))->setValue($transport, '1234567890');
+
+        $this->assertEquals('12345', $transport->readAll(5));
+        $this->assertEquals('67890', $transport->readAll(5));
+
+        $this->expectException(TTransportException::class);
+        $this->expectExceptionMessage('TCurlClient could not read 5 bytes');
+
+        $transport->readAll(5);
     }
 
     public function testReadAll()

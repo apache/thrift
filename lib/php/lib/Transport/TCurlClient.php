@@ -122,12 +122,10 @@ class TCurlClient extends TTransport
      */
     public function read(int $len): string
     {
-        $response = (string) $this->response;
-        if ($len >= strlen($response) - $this->responsePos) {
-            return substr($response, $this->responsePos);
+        $ret = substr((string) $this->response, $this->responsePos, $len);
+        if ($ret === '' && $len > 0) {
+            throw new TTransportException('TCurlClient could not read ' . $len . ' bytes');
         }
-
-        $ret = substr($response, $this->responsePos, $len);
         $this->responsePos += strlen($ret);
 
         return $ret;
