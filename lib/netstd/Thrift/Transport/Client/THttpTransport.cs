@@ -17,6 +17,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
@@ -242,7 +243,8 @@ namespace Thrift.Transport.Client
                         contentStream.Headers.ContentType = _owner.ContentType ?? new MediaTypeHeaderValue(@"application/x-thrift");
 
                         // the response is owned by this view and released with it
-                        var response = await _httpClient.PostAsync(_owner._uri, contentStream, cancellationToken).ConfigureAwait(false);
+                        var elapsed = Stopwatch.StartNew();
+                        var response = await PostAsync(_httpClient, _owner._uri, contentStream, cancellationToken).ConfigureAwait(false);
 
                         // the view was disposed while the request was pending: nobody will read this response
                         if (_isDisposed)
@@ -253,15 +255,7 @@ namespace Thrift.Transport.Client
 
                         _response = response;
                         response.EnsureSuccessStatusCode();
-#if NET5_0_OR_GREATER
-                        _inputStream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-#else
-                        _inputStream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
-#endif
-                        if (_inputStream.CanSeek)
-                        {
-                            _inputStream.Seek(0, SeekOrigin.Begin);
-                        }
+                        _inputStream = await ReadResponseAsync(_httpClient, response, MaxMessageSize, elapsed, cancellationToken).ConfigureAwait(false);
                     }
                 }
                 catch (TTransportException)
@@ -462,6 +456,86 @@ namespace Thrift.Transport.Client
             httpClient.DefaultRequestHeaders.UserAgent.TryParseAdd(UserAgent);
         }
 
+        // Sends the request and returns once the response headers are there. HttpClient.PostAsync() would read the
+        // whole body into memory first, whatever its size.
+        private static Task<HttpResponseMessage> PostAsync(HttpClient httpClient, Uri uri, HttpContent content, CancellationToken cancellationToken)
+        {
+            var request = new HttpRequestMessage(HttpMethod.Post, uri) { Content = content };
+#if NET5_0_OR_GREATER
+            // SendAsync() leaves these to the request, where PostAsync() takes them from the client
+            request.Version = httpClient.DefaultRequestVersion;
+            request.VersionPolicy = httpClient.DefaultVersionPolicy;
+#endif
+            return httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        }
+
+        // Reads the response body into memory, as HttpClient.PostAsync() did, but no more of it than a message may have.
+        // "elapsed" runs since the request was sent: the timeout of the HttpClient covers the request and its response.
+        private static async Task<Stream> ReadResponseAsync(HttpClient httpClient, HttpResponseMessage response, long maxMessageSize, Stopwatch elapsed, CancellationToken callerToken)
+        {
+            // PostAsync() also refused a response larger than the buffer size of the HttpClient
+            var maxSize = Math.Min(maxMessageSize, httpClient.MaxResponseContentBufferSize);
+            if (response.Content.Headers.ContentLength > maxSize)
+            {
+                throw new TTransportException(TTransportException.ExceptionType.MessageSizeLimit, "MaxMessageSize reached");
+            }
+
+            var buffered = new MemoryStream();
+
+            // The timeout of the HttpClient ends with the response headers, so what is left of it is applied to the body here.
+            using (var timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(callerToken))
+            {
+                var timeout = httpClient.Timeout;
+                if (timeout != Timeout.InfiniteTimeSpan)
+                {
+                    var left = timeout - elapsed.Elapsed;
+                    timeoutSource.CancelAfter(left > TimeSpan.Zero ? left : TimeSpan.Zero);
+                }
+                var cancellationToken = timeoutSource.Token;
+
+                // Not every response stream ends a pending read when its token is cancelled; disposing the response does.
+                using (cancellationToken.Register(response.Dispose))
+                {
+                    try
+                    {
+#if NET5_0_OR_GREATER
+                        using (var body = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false))
+#else
+                        using (var body = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
+#endif
+                        {
+                            var chunk = new byte[8192];
+                            while (true)
+                            {
+#if NET5_0_OR_GREATER
+                                var count = await body.ReadAsync(chunk.AsMemory(), cancellationToken).ConfigureAwait(false);
+#else
+                                var count = await body.ReadAsync(chunk, 0, chunk.Length, cancellationToken).ConfigureAwait(false);
+#endif
+                                if (count <= 0)
+                                {
+                                    break;
+                                }
+                                if (buffered.Length + count > maxSize)
+                                {
+                                    throw new TTransportException(TTransportException.ExceptionType.MessageSizeLimit, "MaxMessageSize reached");
+                                }
+                                buffered.Write(chunk, 0, count);
+                            }
+                        }
+                    }
+                    catch (Exception ex) when (!(ex is OperationCanceledException) && !(ex is TTransportException) && cancellationToken.IsCancellationRequested)
+                    {
+                        // the read was ended by disposing the response
+                        throw new OperationCanceledException(ex.Message, ex, cancellationToken);
+                    }
+                }
+            }
+
+            buffered.Seek(0, SeekOrigin.Begin);
+            return buffered;
+        }
+
         public override async Task FlushAsync(CancellationToken cancellationToken)
         {
             try
@@ -472,19 +546,20 @@ namespace Thrift.Transport.Client
                 {
                     contentStream.Headers.ContentType = ContentType ?? new MediaTypeHeaderValue(@"application/x-thrift");
 
-                    var response = (await _httpClient.PostAsync(_uri, contentStream, cancellationToken).ConfigureAwait(false)).EnsureSuccessStatusCode();
-
                     _inputStream?.Dispose();
-#if NET5_0_OR_GREATER
-                    _inputStream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-#else
-                    _inputStream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
-#endif
-                    if (_inputStream.CanSeek)
+                    _inputStream = null;
+
+                    var elapsed = Stopwatch.StartNew();
+                    using (var response = await PostAsync(_httpClient, _uri, contentStream, cancellationToken).ConfigureAwait(false))
                     {
-                        _inputStream.Seek(0, SeekOrigin.Begin);
+                        response.EnsureSuccessStatusCode();
+                        _inputStream = await ReadResponseAsync(_httpClient, response, MaxMessageSize, elapsed, cancellationToken).ConfigureAwait(false);
                     }
                 }
+            }
+            catch (TTransportException)
+            {
+                throw;
             }
             catch (IOException iox)
             {

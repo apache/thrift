@@ -376,9 +376,200 @@ namespace Thrift.Tests.Transports
             using var view = layer.CreateCallTransport();
 
             var request = new string('x', 200);                 // the echo is 203 bytes
-            await WriteRequestAsync(view, request);
-            var ex = await Assert.ThrowsExactlyAsync<TTransportException>(() => ReadResponseAsync(view, 203));
+            var ex = await Assert.ThrowsExactlyAsync<TTransportException>(() => WriteRequestAsync(view, request));
             Assert.AreEqual(TTransportException.ExceptionType.MessageSizeLimit, ex.Type);
+        }
+
+        // ---- a reply is read into memory only up to the maximum message size ---------------------
+
+        /// <summary>A reply body of a given length that counts the bytes read from it.</summary>
+        private sealed class CountingStream : Stream
+        {
+            private long _remaining;
+            public long BytesRead;
+
+            public CountingStream(long length) { _remaining = length; }
+
+            public override int Read(byte[] buffer, int offset, int count)
+            {
+                var n = (int)Math.Min(count, _remaining);
+                Array.Clear(buffer, offset, n);
+                _remaining -= n;
+                BytesRead += n;
+                return n;
+            }
+
+            public override bool CanRead => true;
+            public override bool CanSeek => false;
+            public override bool CanWrite => false;
+            public override long Length => throw new NotSupportedException();
+            public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+            public override void Flush() { }
+            public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+            public override void SetLength(long value) => throw new NotSupportedException();
+            public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        }
+
+        /// <summary>Answers each request with a reply of a given length, with or without a Content-Length.</summary>
+        private sealed class SizedReplyHandler : HttpMessageHandler
+        {
+            private readonly long _length;
+            private readonly bool _declareLength;
+            public CountingStream? Body;
+
+            public SizedReplyHandler(long length, bool declareLength)
+            {
+                _length = length;
+                _declareLength = declareLength;
+            }
+
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            {
+                Body = new CountingStream(_length);
+                var content = new StreamContent(Body);
+                if (_declareLength)
+                {
+                    content.Headers.ContentLength = _length;
+                }
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
+            }
+        }
+
+        private const int ReplySizeLimit = 4096;
+        private const int OversizedReply = 64 * ReplySizeLimit;
+
+        private static THttpTransport SizeLimitedTransport(SizedReplyHandler handler)
+        {
+            return new THttpTransport(new HttpClient(handler), new TConfiguration { MaxMessageSize = ReplySizeLimit }, TestUri);
+        }
+
+        [TestMethod]
+        [DataRow(false, false)]
+        [DataRow(false, true)]
+        [DataRow(true, false)]
+        [DataRow(true, true)]
+        public async Task Reply_Above_The_Size_Limit_Is_Rejected_Without_Reading_All_Of_It(bool declareLength, bool callView)
+        {
+            var handler = new SizedReplyHandler(OversizedReply, declareLength);
+            using var shared = SizeLimitedTransport(handler);
+            using TTransport transport = callView ? shared.CreateCallTransport() : shared;
+
+            var ex = await Assert.ThrowsExactlyAsync<TTransportException>(() => WriteRequestAsync(transport, "x"));
+            Assert.AreEqual(TTransportException.ExceptionType.MessageSizeLimit, ex.Type);
+            Assert.IsLessThan((long)(OversizedReply / 2), handler.Body!.BytesRead, "most of the reply must be left unread");
+        }
+
+        [TestMethod]
+        [DataRow(false, false)]
+        [DataRow(false, true)]
+        [DataRow(true, false)]
+        [DataRow(true, true)]
+        public async Task Reply_At_The_Size_Limit_Is_Read(bool declareLength, bool callView)
+        {
+            var handler = new SizedReplyHandler(ReplySizeLimit, declareLength);
+            using var shared = SizeLimitedTransport(handler);
+            using TTransport transport = callView ? shared.CreateCallTransport() : shared;
+
+            await WriteRequestAsync(transport, "x");
+            var reply = new byte[ReplySizeLimit];
+            Assert.AreEqual(ReplySizeLimit, await transport.ReadAllAsync(reply, 0, reply.Length, CancellationToken.None));
+        }
+
+        /// <summary>A reply body that never arrives. Like some response streams, it takes no notice of the token of a read.</summary>
+        private sealed class StalledStream : Stream
+        {
+            private readonly TaskCompletionSource<int> _disposed = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) => _disposed.Task;
+            public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) => new ValueTask<int>(_disposed.Task);
+            public override int Read(byte[] buffer, int offset, int count) => _disposed.Task.GetAwaiter().GetResult();
+
+            protected override void Dispose(bool disposing)
+            {
+                _disposed.TrySetException(new ObjectDisposedException(nameof(StalledStream)));
+                base.Dispose(disposing);
+            }
+
+            public override bool CanRead => true;
+            public override bool CanSeek => false;
+            public override bool CanWrite => false;
+            public override long Length => throw new NotSupportedException();
+            public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+            public override void Flush() { }
+            public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+            public override void SetLength(long value) => throw new NotSupportedException();
+            public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        }
+
+        /// <summary>Answers with the response headers at once and a body that never arrives.</summary>
+        private sealed class StalledBodyHandler : HttpMessageHandler
+        {
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new StalledStream()) });
+            }
+        }
+
+        [TestMethod]
+        [DataRow(false, TTransportException.ExceptionType.Interrupted)]
+        [DataRow(true, TTransportException.ExceptionType.TimedOut)]
+        public async Task Http_Client_Timeout_Also_Ends_A_Stalled_Reply_Body(bool callView, TTransportException.ExceptionType expected)
+        {
+            using var shared = new THttpTransport(new HttpClient(new StalledBodyHandler()), null, TestUri) { ConnectTimeout = 200 };
+            using TTransport transport = callView ? shared.CreateCallTransport() : shared;
+
+            var flush = WriteRequestAsync(transport, "x");
+            Assert.AreSame(flush, await Task.WhenAny(flush, Task.Delay(TimeSpan.FromSeconds(30))), "the request must end with the timeout");
+            var ex = await Assert.ThrowsExactlyAsync<TTransportException>(() => flush);
+            Assert.AreEqual(expected, ex.Type);
+        }
+
+        [TestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        public async Task Caller_Cancellation_Also_Ends_A_Stalled_Reply_Body(bool callView)
+        {
+            using var shared = new THttpTransport(new HttpClient(new StalledBodyHandler()), null, TestUri) { ConnectTimeout = 60000 };
+            using TTransport transport = callView ? shared.CreateCallTransport() : shared;
+            using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(200));
+
+            var flush = WriteRequestAsync(transport, "x", cts.Token);
+            Assert.AreSame(flush, await Task.WhenAny(flush, Task.Delay(TimeSpan.FromSeconds(30))), "the request must end with the cancellation");
+            var ex = await Assert.ThrowsExactlyAsync<TTransportException>(() => flush);
+            Assert.AreEqual(TTransportException.ExceptionType.Interrupted, ex.Type);
+        }
+
+        /// <summary>Records the HTTP version and version policy of each request.</summary>
+        private sealed class VersionRecordingHandler : HttpMessageHandler
+        {
+            public Version? Version;
+            public HttpVersionPolicy? VersionPolicy;
+
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            {
+                Version = request.Version;
+                VersionPolicy = request.VersionPolicy;
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Array.Empty<byte>()) });
+            }
+        }
+
+        [TestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        public async Task Request_Uses_The_Http_Version_Of_The_Injected_Client(bool callView)
+        {
+            var handler = new VersionRecordingHandler();
+            var httpClient = new HttpClient(handler)
+            {
+                DefaultRequestVersion = HttpVersion.Version20,
+                DefaultVersionPolicy = HttpVersionPolicy.RequestVersionExact,
+            };
+            using var shared = new THttpTransport(httpClient, null, TestUri);
+            using TTransport transport = callView ? shared.CreateCallTransport() : shared;
+
+            await WriteRequestAsync(transport, "x");
+            Assert.AreEqual(HttpVersion.Version20, handler.Version);
+            Assert.AreEqual(HttpVersionPolicy.RequestVersionExact, handler.VersionPolicy);
         }
 
         [TestMethod]
