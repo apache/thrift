@@ -491,7 +491,8 @@ test_bytewise_reads_take_time_in_proportion_to_the_frame (void)
 }
 
 /* A transport whose write() or flush() fails when told to, and which counts
- * the flushes it is asked for. */
+ * the flushes it is asked for.  Given input, its read() hands that out at
+ * most read_limit bytes at a time; without input, read() fails. */
 #define TEST_TYPE_FAILING_TRANSPORT (test_failing_transport_get_type ())
 
 struct _TestFailingTransport
@@ -500,6 +501,10 @@ struct _TestFailingTransport
   gboolean fail_write;
   gboolean fail_flush;
   guint flushes;
+  const guchar *input;
+  guint32 input_len;
+  guint32 input_pos;
+  guint32 read_limit;
 };
 typedef struct _TestFailingTransport TestFailingTransport;
 
@@ -541,11 +546,22 @@ static gint32
 test_failing_transport_read (ThriftTransport *transport, gpointer buf,
                              guint32 len, GError **error)
 {
-  THRIFT_UNUSED_VAR (transport);
-  THRIFT_UNUSED_VAR (buf);
-  THRIFT_UNUSED_VAR (len);
+  TestFailingTransport *t = (TestFailingTransport *) transport;
+  guint32 give;
+
   THRIFT_UNUSED_VAR (error);
-  return -1;
+
+  if (t->input == NULL)
+    {
+      return -1;
+    }
+
+  give = t->input_len - t->input_pos;
+  give = give < len ? give : len;
+  give = give < t->read_limit ? give : t->read_limit;
+  memcpy (buf, t->input + t->input_pos, give);
+  t->input_pos += give;
+  return give;
 }
 
 static gboolean
@@ -601,6 +617,10 @@ test_failing_transport_init (TestFailingTransport *transport)
   transport->fail_write = FALSE;
   transport->fail_flush = FALSE;
   transport->flushes = 0;
+  transport->input = NULL;
+  transport->input_len = 0;
+  transport->input_pos = 0;
+  transport->read_limit = 0;
 }
 
 static void
@@ -671,6 +691,71 @@ test_flush_reports_a_failed_flush (void)
   g_object_unref (inner);
 }
 
+/* A transport may deliver fewer bytes than read() asks for.  The frame is as
+ * long as its header says however many reads that takes, and what follows it
+ * is the next frame's header. */
+static void
+test_read_frames_from_short_reads (void)
+{
+  static const guchar input[] = {
+    0, 0, 0, 10, 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j',
+    0, 0, 0, 3, 'x', 'y', 'z'
+  };
+  guint32 read_limit;
+
+  for (read_limit = 1; read_limit <= sizeof (input); read_limit++)
+    {
+      TestFailingTransport *inner
+        = g_object_new (TEST_TYPE_FAILING_TRANSPORT, NULL);
+      ThriftTransport *transport
+        = g_object_new (THRIFT_TYPE_FRAMED_TRANSPORT,
+                        "transport", THRIFT_TRANSPORT (inner), NULL);
+      guchar buf[10];
+      GError *err = NULL;
+
+      inner->input = input;
+      inner->input_len = sizeof (input);
+      inner->read_limit = read_limit;
+
+      g_assert_cmpint (thrift_transport_read (transport, buf, 10, &err), ==, 10);
+      g_assert_no_error (err);
+      g_assert_cmpint (memcmp (buf, "abcdefghij", 10), ==, 0);
+
+      g_assert_cmpint (thrift_transport_read (transport, buf, 3, &err), ==, 3);
+      g_assert_no_error (err);
+      g_assert_cmpint (memcmp (buf, "xyz", 3), ==, 0);
+
+      g_object_unref (transport);
+      g_object_unref (inner);
+    }
+}
+
+/* A frame the transport cannot deliver in full is an error, not a frame of
+ * what did arrive. */
+static void
+test_read_reports_a_truncated_frame (void)
+{
+  static const guchar input[] = { 0, 0, 0, 10, 'a', 'b', 'c', 'd' };
+  TestFailingTransport *inner
+    = g_object_new (TEST_TYPE_FAILING_TRANSPORT, NULL);
+  ThriftTransport *transport
+    = g_object_new (THRIFT_TYPE_FRAMED_TRANSPORT,
+                    "transport", THRIFT_TRANSPORT (inner), NULL);
+  guchar buf[10];
+  GError *err = NULL;
+
+  inner->input = input;
+  inner->input_len = sizeof (input);
+  inner->read_limit = sizeof (input);
+
+  g_assert_cmpint (thrift_transport_read (transport, buf, 4, &err), <, 0);
+  g_assert_nonnull (err);
+  g_clear_error (&err);
+
+  g_object_unref (transport);
+  g_object_unref (inner);
+}
+
 int
 main(int argc, char *argv[])
 {
@@ -692,6 +777,10 @@ main(int argc, char *argv[])
                    test_flush_reports_a_failed_write);
   g_test_add_func ("/testframedtransport/FlushReportsAFailedFlush",
                    test_flush_reports_a_failed_flush);
+  g_test_add_func ("/testframedtransport/ReadFramesFromShortReads",
+                   test_read_frames_from_short_reads);
+  g_test_add_func ("/testframedtransport/ReadReportsATruncatedFrame",
+                   test_read_reports_a_truncated_frame);
 
   return g_test_run ();
 }

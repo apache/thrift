@@ -88,11 +88,12 @@ thrift_framed_transport_read_frame (ThriftTransport *transport,
   gint32 bytes;
   gboolean result = FALSE;
 
-  /* read the size */
-  if (thrift_transport_read (t->transport,
-                             &sz,
-                             sizeof (sz),
-                             error) == sizeof (sz))
+  /* read the size; one read of the underlying transport may deliver less
+   * than is asked for, here and for the frame below */
+  if (thrift_transport_read_all (t->transport,
+                                 &sz,
+                                 sizeof (sz),
+                                 error) == sizeof (sz))
   {
     guchar *tmpdata;
 
@@ -108,7 +109,7 @@ thrift_framed_transport_read_frame (ThriftTransport *transport,
 
     /* create a buffer to hold the data and read that much data */
     tmpdata = g_new0 (guchar, sz);
-    bytes = thrift_transport_read (t->transport, tmpdata, sz, error);
+    bytes = thrift_transport_read_all (t->transport, tmpdata, sz, error);
 
     if (bytes > 0 && (error == NULL || *error == NULL))
     {
