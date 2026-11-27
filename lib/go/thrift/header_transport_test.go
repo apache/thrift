@@ -1067,3 +1067,64 @@ func TestTHeaderTransportRefusesStackedZlib(t *testing.T) {
 		requireReadSizeLimit(t, err)
 	})
 }
+
+func TestTHeaderTransportInfoKeyValueCountBounded(t *testing.T) {
+	headers := NewTMemoryBuffer()
+	hp := NewTCompactProtocol(headers)
+	if _, err := hp.writeVarint32(int32(THeaderProtocolCompact)); err != nil {
+		t.Fatalf("writeVarint32(protoID) returned error: %v", err)
+	}
+	if _, err := hp.writeVarint32(0); err != nil {
+		t.Fatalf("writeVarint32(transformCount) returned error: %v", err)
+	}
+	if _, err := hp.writeVarint32(int32(InfoKeyValue)); err != nil {
+		t.Fatalf("writeVarint32(infoType) returned error: %v", err)
+	}
+	const declaredPairCount = 1000
+	if _, err := hp.writeVarint32(declaredPairCount); err != nil {
+		t.Fatalf("writeVarint32(pairCount) returned error: %v", err)
+	}
+	// No key-value pairs follow, unlike a legitimate frame.
+
+	if padding := 4 - headers.Len()%4; padding < 4 {
+		if _, err := headers.Write(make([]byte, padding)); err != nil {
+			t.Fatalf("headers.Write(padding) returned error: %v", err)
+		}
+	}
+
+	meta := headerMeta{
+		MagicFlags:   THeaderHeaderMagic,
+		SequenceID:   0,
+		HeaderLength: uint16(headers.Len() / 4),
+	}
+	frame := NewTMemoryBuffer()
+	if err := binary.Write(frame, binary.BigEndian, meta); err != nil {
+		t.Fatalf("binary.Write(meta) returned error: %v", err)
+	}
+	if _, err := io.Copy(frame, headers); err != nil {
+		t.Fatalf("io.Copy(headers) returned error: %v", err)
+	}
+
+	trans := NewTMemoryBuffer()
+	frameSizeBuf := make([]byte, size32)
+	binary.BigEndian.PutUint32(frameSizeBuf, uint32(frame.Len()))
+	if _, err := trans.Write(frameSizeBuf); err != nil {
+		t.Fatalf("trans.Write(frameSize) returned error: %v", err)
+	}
+	if _, err := io.Copy(trans, frame); err != nil {
+		t.Fatalf("io.Copy(trans, frame) returned error: %v", err)
+	}
+
+	reader := NewTHeaderTransportConf(trans, &TConfiguration{})
+	err := reader.ReadFrame(context.Background())
+	if err == nil {
+		t.Fatal("ReadFrame with more declared pairs than the header can hold unexpectedly succeeded")
+	}
+	terr, ok := err.(TProtocolException)
+	if !ok || terr.TypeId() != SIZE_LIMIT {
+		t.Fatalf(
+			"ReadFrame returned %v, want a TProtocolException with TypeId SIZE_LIMIT (%d)",
+			err, SIZE_LIMIT,
+		)
+	}
+}

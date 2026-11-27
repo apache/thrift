@@ -591,6 +591,13 @@ func (t *THeaderTransport) parseHeaders(ctx context.Context, frameSize uint32) e
 			if err != nil {
 				return err
 			}
+			// A pair takes at least two bytes, the lengths of an empty
+			// key and an empty value.
+			if err := checkContainerSizeForProtocol(
+				int64(count), 2, headerBuf.RemainingBytes(), t.cfg,
+			); err != nil {
+				return err
+			}
 			for range int(count) {
 				key, err := hp.ReadString(ctx)
 				if err != nil {
