@@ -32,6 +32,10 @@ package Thrift::HttpClient;
 use base('Thrift::Transport');
 use version 0.77; our $VERSION = version->declare("$Thrift::VERSION");
 
+# The largest HTTP response body flush() keeps unless setMaxResponseSize() says
+# otherwise, the same as Thrift::FramedTransport::DEFAULT_MAX_FRAME_SIZE.
+use constant DEFAULT_MAX_RESPONSE_SIZE => 16384000;
+
 sub new
 {
     my $classname = shift;
@@ -46,6 +50,7 @@ sub new
         timeout      => 100,
         handle       => undef,
         headers      => {},
+        maxResponseSize => DEFAULT_MAX_RESPONSE_SIZE,
     };
 
     return bless($self,$classname);
@@ -57,6 +62,17 @@ sub setTimeout
     my $timeout = shift;
 
     $self->{timeout} = $timeout;
+}
+
+#
+# Sets the largest HTTP response body, in bytes, that flush() accepts.
+#
+sub setMaxResponseSize
+{
+    my $self = shift;
+    my $size = shift;
+
+    $self->{maxResponseSize} = $size;
 }
 
 sub setRecvTimeout
@@ -188,18 +204,29 @@ sub flush
 
     my $request = HTTP::Request->new(POST => $self->{url}, undef, $buf);
     map { $request->header($_ => $self->{headers}->{$_}) } keys %{$self->{headers}};
-    my $response = $ua->request($request);
-    my $content_ref = $response->content_ref;
-
-    my $in = IO::String->new($content_ref);
-    binmode($in);
-    $self->{in} = $in;
-    $in->setpos(0); # rewind
 
     # reset write buffer
     $out = IO::String->new;
     binmode($out);
     $self->{out} = $out;
+    $self->{in} = undef;
+
+    # LWP stops reading once it holds more than the maximum, whatever the
+    # status of the response, and says so in the Client-Aborted header.
+    my $max = $self->{maxResponseSize};
+    $ua->max_size($max);
+    my $response = $ua->request($request);
+    if (grep { $_ eq 'max_size' } $response->header('Client-Aborted')) {
+        die Thrift::TTransportException->new(
+            "HTTP response larger than the maximum ($max)",
+            Thrift::TTransportException::SIZE_LIMIT);
+    }
+    my $content = $response->content;
+
+    my $in = IO::String->new(\$content);
+    binmode($in);
+    $self->{in} = $in;
+    $in->setpos(0); # rewind
 }
 
 1;
