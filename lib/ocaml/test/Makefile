@@ -26,9 +26,10 @@ OCAMLC = ocamlc -thread unix.cma threads.cma -I $(SRC)
 
 all: test
 
-test: test_recursion_depth test_skip_container
+test: test_recursion_depth test_skip_container test_accept_retry
 	./test_recursion_depth
 	./test_skip_container
+	sh -c 'ulimit -n 64 && ./test_accept_retry'
 
 test_recursion_depth: $(SRC)/Thrift.ml test_recursion_depth.ml
 	$(OCAMLC) $(SRC)/Thrift.ml test_recursion_depth.ml -o test_recursion_depth
@@ -36,7 +37,12 @@ test_recursion_depth: $(SRC)/Thrift.ml test_recursion_depth.ml
 test_skip_container: $(SRC)/Thrift.ml test_skip_container.ml
 	$(OCAMLC) $(SRC)/Thrift.ml test_skip_container.ml -o test_skip_container
 
+# src/TChannelTransport.ml does not compile on current OCaml, so this test
+# links a stand-in for it, found before anything a build left in $(SRC).
+test_accept_retry: $(SRC)/Thrift.ml stubs/TChannelTransport.ml $(SRC)/TServerSocket.ml test_accept_retry.ml
+	ocamlc -thread unix.cma threads.cma -I stubs -I $(SRC) $(SRC)/Thrift.ml stubs/TChannelTransport.ml $(SRC)/TServerSocket.ml test_accept_retry.ml -o test_accept_retry
+
 clean:
-	rm -f *.cm* *.o test_recursion_depth test_skip_container $(SRC)/Thrift.cm* $(SRC)/Thrift.o
+	rm -f *.cm* *.o stubs/*.cm* stubs/*.o test_recursion_depth test_skip_container test_accept_retry $(SRC)/Thrift.cm* $(SRC)/Thrift.o $(SRC)/TServerSocket.cm* $(SRC)/TServerSocket.o
 
 .PHONY: all test clean

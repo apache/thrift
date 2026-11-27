@@ -35,7 +35,24 @@ object
       | _ -> ()
   method acceptImpl =
     match sock with
-        Some s -> let (fd,_) = Unix.accept s in
+        Some s ->
+          (* An accept can fail because the connection it was taking is gone,
+             or because the process is out of file descriptors or memory for
+             the moment. Neither is about the listening socket, so accept
+             again, in the second case after a short wait. *)
+          let rec accept () =
+            let accepted =
+              try Some (Unix.accept s) with
+                  Unix.Unix_error ((Unix.EINTR | Unix.ECONNABORTED), _, _) -> None
+                | Unix.Unix_error ((Unix.EMFILE | Unix.ENFILE | Unix.ENOBUFS | Unix.ENOMEM), _, _) ->
+                    (try ignore (Unix.select [] [] [] 0.1) with Unix.Unix_error (Unix.EINTR, _, _) -> ());
+                    None
+            in
+              match accepted with
+                  Some (fd,_) ->
                     new TChannelTransport.t (Unix.in_channel_of_descr fd,Unix.out_channel_of_descr fd)
+                | None -> accept ()
+          in
+            accept ()
       | _ -> raise (Transport.E (Transport.NOT_OPEN,"TServerSocket: Not listening but tried to accept"))
 end
