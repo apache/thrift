@@ -31,7 +31,6 @@ use ReflectionProperty;
 use Test\Thrift\Unit\Lib\Server\Fixture\ConnectionStub;
 use Test\Thrift\Unit\Lib\Server\Fixture\CountingProcessor;
 use Test\Thrift\Unit\Lib\Server\Fixture\QueuedServerTransport;
-use Thrift\Exception\TException;
 use Thrift\Exception\TTransportException;
 use Thrift\Factory\TBinaryProtocolFactory;
 use Thrift\Factory\TProtocolFactory;
@@ -182,26 +181,44 @@ class TForkingServerTest extends TestCase
         $this->assertSame($clientTransport, $children[12345]);
     }
 
-    public function testServeThrowsTExceptionOnForkFailure()
+    public function testServeClosesTheConnectionAndKeepsAcceptingOnForkFailure()
     {
-        $this->expectException(TException::class);
-        $this->expectExceptionMessage('Failed to fork');
+        $serverTransport = $this->createMock(TServerTransport::class);
+        $serverTransport->expects($this->once())->method('listen');
 
-        $serverTransport = $this->createStub(TServerTransport::class);
-        $clientTransport = $this->createStub(TTransport::class);
+        $unserved = $this->createMock(TTransport::class);
+        $unserved->expects($this->once())->method('close');
+        $served = $this->createStub(TTransport::class);
 
         $server = $this->createServer(null, $serverTransport);
 
-        $serverTransport->method('accept')->willReturn($clientTransport);
+        $callCount = 0;
+        $serverTransport->method('accept')->willReturnCallback(
+            function () use ($server, $unserved, $served, &$callCount) {
+                $callCount++;
+                if ($callCount === 1) {
+                    return $unserved;
+                }
+                if ($callCount === 2) {
+                    return $served;
+                }
+                (new ReflectionProperty($server, 'stop'))->setValue($server, true);
+                throw new TTransportException(self::NO_CONNECTION);
+            }
+        );
 
         $this->getFunctionMock('Thrift\Server', 'pcntl_fork')
-             ->expects($this->once())
-             ->willReturn(-1);
+             ->expects($this->exactly(2))
+             ->willReturnOnConsecutiveCalls(-1, 12345);
 
         $this->getFunctionMock('Thrift\Server', 'pcntl_waitpid')
-             ->expects($this->never());
+             ->expects($this->any())
+             ->willReturn(0);
 
         $server->serve();
+
+        $children = (new ReflectionProperty($server, 'children'))->getValue($server);
+        $this->assertSame([12345 => $served], $children);
     }
 
     public function testServeIgnoresTTransportException()

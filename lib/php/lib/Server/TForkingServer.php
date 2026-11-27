@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Thrift\Server;
 
 use Thrift\Transport\TTransport;
-use Thrift\Exception\TException;
 use Thrift\Exception\TTransportException;
 
 /**
@@ -46,7 +45,11 @@ class TForkingServer extends TServer
                 } elseif ($pid === 0) {
                     $this->handleChild($transport);
                 } else {
-                    throw new TException('Failed to fork');
+                    // No child serves this connection, and pcntl_fork() has
+                    // raised a warning that says why. Whatever kept the fork
+                    // from succeeding may be over by the next one, so close
+                    // the connection and keep accepting.
+                    @$transport->close();
                 }
             } catch (TTransportException $e) {
             }
