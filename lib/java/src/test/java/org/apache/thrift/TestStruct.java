@@ -21,6 +21,7 @@ package org.apache.thrift;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -34,7 +35,9 @@ import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.nio.ByteBuffer;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import org.apache.thrift.meta_data.FieldMetaData;
 import org.apache.thrift.meta_data.ListMetaData;
 import org.apache.thrift.meta_data.MapMetaData;
@@ -96,6 +99,43 @@ public class TestStruct {
 
     assertEquals(hm, hm2);
     assertEquals(hm.hashCode(), hm2.hashCode());
+  }
+
+  @Test
+  public void testDoubleFieldEqualsNaN() throws Exception {
+    TSerializer binarySerializer = new TSerializer(new TBinaryProtocol.Factory());
+    TDeserializer binaryDeserializer = new TDeserializer(new TBinaryProtocol.Factory());
+
+    // A double field compares as java.lang.Double.equals does, as hashCode() and compareTo() do:
+    // a NaN field equals a NaN field, whatever the bits of either.
+    OneOfEach nan = Fixtures.getOneOfEach();
+    nan.double_precision = Double.NaN;
+    OneOfEach otherNan = nan.deepCopy();
+    otherNan.double_precision = Double.longBitsToDouble(0x7ff8000000000001L);
+    assertEquals(nan, otherNan);
+    assertEquals(nan.hashCode(), otherNan.hashCode());
+    assertEquals(0, nan.compareTo(otherNan));
+
+    // So structs read with a NaN field are one set element.
+    byte[] bytes = binarySerializer.serialize(nan);
+    Set<OneOfEach> read = new HashSet<>();
+    for (int i = 0; i < 100; i++) {
+      OneOfEach copy = new OneOfEach();
+      binaryDeserializer.deserialize(copy, bytes);
+      read.add(copy);
+    }
+    assertEquals(1, read.size());
+  }
+
+  @Test
+  public void testDoubleFieldZerosDiffer() {
+    // As in hashCode() and compareTo(), 0.0 and -0.0 differ.
+    OneOfEach zero = Fixtures.getOneOfEach();
+    zero.double_precision = 0.0;
+    OneOfEach negativeZero = zero.deepCopy();
+    negativeZero.double_precision = -0.0;
+    assertNotEquals(zero, negativeZero);
+    assertNotEquals(0, zero.compareTo(negativeZero));
   }
 
   @Test

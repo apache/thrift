@@ -2076,6 +2076,10 @@ void t_java_generator::generate_java_struct_equality(ostream& out, t_struct* tst
       unequal = "!this." + make_valid_java_identifier(name) + ".equals(that." + make_valid_java_identifier(name) + ")";
     } else if (can_be_null) {
       unequal = "!this." + make_valid_java_identifier(name) + ".equals(that." + make_valid_java_identifier(name) + ")";
+    } else if (t->is_base_type() && ((t_base_type*)t)->get_base() == t_base_type::TYPE_DOUBLE) {
+      // As java.lang.Double.equals, hashCode() and compareTo() have it: a NaN field equals a NaN field.
+      unequal = "java.lang.Double.compare(this." + make_valid_java_identifier(name) + ", that."
+                + make_valid_java_identifier(name) + ") != 0";
     } else {
       unequal = "this." + make_valid_java_identifier(name) + " != that." + make_valid_java_identifier(name);
     }
