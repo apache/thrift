@@ -463,7 +463,7 @@ mixin template TStructHelpers(alias fieldMetaData = cast(TFieldMeta[])null) if (
 
   private bool thriftOpEqualsImpl(const ref This rhs) const {
     foreach (name; FieldNames!This) {
-      if (mixin("this." ~ name) != mixin("rhs." ~ name)) return false;
+      if (!thriftValueEquals(mixin("this." ~ name), mixin("rhs." ~ name))) return false;
     }
     return true;
   }
@@ -580,6 +580,56 @@ template TIsSetFlags(T, alias fieldMetaData) {
 }
 
 /**
+ * Compares two field values as the opEquals of TStructHelpers does: with ==,
+ * except that a NaN equals a NaN, also among the elements of (nested) arrays.
+ * A struct read with a NaN field then matches an equal one as a set element or
+ * map key; their hashes already agree, as the runtime hashes every NaN alike.
+ */
+bool thriftValueEquals(T)(auto ref const T a, auto ref const T b) {
+  import std.traits : isFloatingPoint;
+  static if (isFloatingPoint!T) {
+    return a == b || (a != a && b != b);
+  } else static if (isThriftFloatingArray!(FullyUnqual!T)) {
+    if (a.length != b.length) return false;
+    foreach (i; 0 .. a.length) {
+      if (!thriftValueEquals(a[i], b[i])) return false;
+    }
+    return true;
+  } else {
+    return a == b;
+  }
+}
+
+/// Whether T is an array whose elements are, or are arrays of, floating point values.
+template isThriftFloatingArray(T) {
+  import std.traits : isArray, isFloatingPoint, isSomeString;
+  import std.range.primitives : ElementType;
+  static if (isArray!T && !isSomeString!T) {
+    enum isThriftFloatingArray = isFloatingPoint!(FullyUnqual!(ElementType!T)) ||
+      isThriftFloatingArray!(FullyUnqual!(ElementType!T));
+  } else {
+    enum isThriftFloatingArray = false;
+  }
+}
+
+/**
+ * Whether a value read as a set element or map key holds a NaN in an array.
+ * The runtime compares array keys element by element with ==, so two such
+ * keys never match: the readers refuse them rather than keep every one.
+ */
+bool thriftArrayHoldsNaN(T)(auto ref const T value) if (isThriftFloatingArray!(FullyUnqual!T)) {
+  import std.traits : isFloatingPoint;
+  foreach (e; value) {
+    static if (isFloatingPoint!(typeof(e))) {
+      if (e != e) return true;
+    } else {
+      if (thriftArrayHoldsNaN(e)) return true;
+    }
+  }
+  return false;
+}
+
+/**
  * Deserializes a Thrift struct from a protocol.
  *
  * Using the Protocol template parameter, the concrete TProtocol to use can be
@@ -654,28 +704,78 @@ void readStruct(T, Protocol, alias fieldMetaData = cast(TFieldMeta[])null,
           "p.readListEnd();\n" ~
         "}";
       } else static if (is(F _ : V[K], K, V)) {
-        return "{\n" ~
-          "auto " ~ map ~ " = p.readMapBegin();" ~
-          v ~ " = null;\n" ~
-          // TODO: Check key/value types here?
-          "foreach (" ~ i ~ "; 0 .. " ~ map ~ ".size) {\n" ~
-            "FullyUnqual!(typeof(" ~ v ~ ".keys[0])) " ~ key ~ ";\n" ~
-            readValueCode!K(key, level + 1) ~ "\n" ~
-            "typeof(" ~ v ~ ".values[0]) " ~ value ~ ";\n" ~
-            readValueCode!V(value, level + 1) ~ "\n" ~
-            v ~ "[cast(typeof(" ~ v ~ ".keys[0]))" ~ key ~ "] = " ~ value ~ ";\n" ~
-          "}\n" ~
-          "p.readMapEnd();" ~
-        "}";
+        static if (is(FullyUnqual!K == double)) {
+          // NaN keys never match each other in an associative array, so keep
+          // one NaN key, with the value read last.
+          return "{\n" ~
+            "auto " ~ map ~ " = p.readMapBegin();" ~
+            v ~ " = null;\n" ~
+            "bool " ~ map ~ "HasNaN = false;\n" ~
+            "typeof(" ~ v ~ ".values[0]) " ~ map ~ "NaNValue;\n" ~
+            "foreach (" ~ i ~ "; 0 .. " ~ map ~ ".size) {\n" ~
+              "FullyUnqual!(typeof(" ~ v ~ ".keys[0])) " ~ key ~ ";\n" ~
+              readValueCode!K(key, level + 1) ~ "\n" ~
+              "typeof(" ~ v ~ ".values[0]) " ~ value ~ ";\n" ~
+              readValueCode!V(value, level + 1) ~ "\n" ~
+              "if (" ~ key ~ " != " ~ key ~ ") {\n" ~
+                map ~ "HasNaN = true;\n" ~
+                map ~ "NaNValue = " ~ value ~ ";\n" ~
+              "} else {\n" ~
+                v ~ "[cast(typeof(" ~ v ~ ".keys[0]))" ~ key ~ "] = " ~ value ~ ";\n" ~
+              "}\n" ~
+            "}\n" ~
+            "if (" ~ map ~ "HasNaN) " ~ v ~ "[double.nan] = " ~ map ~ "NaNValue;\n" ~
+            "p.readMapEnd();" ~
+          "}";
+        } else {
+          static if (isThriftFloatingArray!(FullyUnqual!K)) {
+            immutable checkKey = "if (thriftArrayHoldsNaN(" ~ key ~ ")) throw new TProtocolException(" ~
+              "`A map key holds a NaN`, TProtocolException.Type.INVALID_DATA);\n";
+          } else {
+            immutable checkKey = "";
+          }
+          return "{\n" ~
+            "auto " ~ map ~ " = p.readMapBegin();" ~
+            v ~ " = null;\n" ~
+            // TODO: Check key/value types here?
+            "foreach (" ~ i ~ "; 0 .. " ~ map ~ ".size) {\n" ~
+              "FullyUnqual!(typeof(" ~ v ~ ".keys[0])) " ~ key ~ ";\n" ~
+              readValueCode!K(key, level + 1) ~ "\n" ~
+              checkKey ~
+              "typeof(" ~ v ~ ".values[0]) " ~ value ~ ";\n" ~
+              readValueCode!V(value, level + 1) ~ "\n" ~
+              v ~ "[cast(typeof(" ~ v ~ ".keys[0]))" ~ key ~ "] = " ~ value ~ ";\n" ~
+            "}\n" ~
+            "p.readMapEnd();" ~
+          "}";
+        }
       } else static if (is(F _ : HashSet!(E), E)) {
+        static if (is(FullyUnqual!E == double)) {
+          // NaN elements never match each other in the set's associative
+          // array, so add the first NaN only.
+          immutable addElem = "if (" ~ elem ~ " == " ~ elem ~ " || !" ~ set ~ "HasNaN) {\n" ~
+              "if (" ~ elem ~ " != " ~ elem ~ ") " ~ set ~ "HasNaN = true;\n" ~
+              v ~ " ~= " ~ elem ~ ";\n" ~
+            "}\n";
+          immutable declare = "bool " ~ set ~ "HasNaN = false;\n";
+        } else static if (isThriftFloatingArray!(FullyUnqual!E)) {
+          immutable addElem = "if (thriftArrayHoldsNaN(" ~ elem ~ ")) throw new TProtocolException(" ~
+              "`A set element holds a NaN`, TProtocolException.Type.INVALID_DATA);\n" ~
+            v ~ " ~= " ~ elem ~ ";\n";
+          immutable declare = "";
+        } else {
+          immutable addElem = v ~ " ~= " ~ elem ~ ";\n";
+          immutable declare = "";
+        }
         return "{\n" ~
           "auto " ~ set ~ " = p.readSetBegin();" ~
           // TODO: Check element type here?
           v ~ " = new typeof(" ~ v ~ ")();\n" ~
+          declare ~
           "foreach (" ~ i ~ "; 0 .. " ~ set ~ ".size) {\n" ~
             "typeof(" ~ v ~ "[][0]) " ~ elem ~ ";\n" ~
             readValueCode!E(elem, level + 1) ~ "\n" ~
-            v ~ " ~= " ~ elem ~ ";\n" ~
+            addElem ~
           "}\n" ~
           "p.readSetEnd();" ~
         "}";
@@ -1296,4 +1396,119 @@ unittest {
   assert(b.items.length == 3000, "list larger than the prealloc cap was truncated");
   assert(b.names.length == 3000, "list larger than the prealloc cap was truncated");
   foreach (i; 0 .. 3000) assert(b.items[i] == i);
+}
+
+// Set elements and map keys that are or hold a NaN, read through readStruct.
+// The message is written element by element, so that it can hold NaNs the
+// structs' own containers would fold together.
+unittest {
+  import std.algorithm : count;
+  import std.exception : collectException;
+  import thrift.protocol.binary : tBinaryProtocol;
+  import thrift.transport.memory : TMemoryBuffer;
+
+  static struct NanPoint {
+    double x;
+    mixin TStructHelpers!([TFieldMeta("x", 1)]);
+  }
+
+  static struct NanKeys {
+    HashSet!double values;
+    int[double] weights;
+    HashSet!NanPoint points;
+    int[immutable(NanPoint)] pointWeights;
+    mixin TStructHelpers!([
+      TFieldMeta("values", 1),
+      TFieldMeta("weights", 2),
+      TFieldMeta("points", 3),
+      TFieldMeta("pointWeights", 4),
+    ]);
+  }
+
+  static struct NanListKeys {
+    HashSet!(double[]) lists;
+    int[immutable(double[])] listWeights;
+    mixin TStructHelpers!([TFieldMeta("lists", 1), TFieldMeta("listWeights", 2)]);
+  }
+
+  static double fromBits(ulong b) { return *cast(double*)&b; }
+  // Separate NaNs, with and without a payload or a sign bit, and one ordinary value.
+  auto keys = [fromBits(0x7ff8000000000000UL), fromBits(0x7ff8000000000001UL),
+    fromBits(0xfff8000000000000UL), 1.5];
+
+  auto buf = new TMemoryBuffer();
+  auto p = tBinaryProtocol(buf);
+  p.writeStructBegin(TStruct("NanKeys"));
+  p.writeFieldBegin(TField("values", TType.SET, 1));
+  p.writeSetBegin(TSet(TType.DOUBLE, keys.length));
+  foreach (k; keys) p.writeDouble(k);
+  p.writeSetEnd();
+  p.writeFieldEnd();
+  p.writeFieldBegin(TField("weights", TType.MAP, 2));
+  p.writeMapBegin(TMap(TType.DOUBLE, TType.I32, keys.length));
+  foreach (n, k; keys) { p.writeDouble(k); p.writeI32(cast(int)n + 1); }
+  p.writeMapEnd();
+  p.writeFieldEnd();
+  p.writeFieldBegin(TField("points", TType.SET, 3));
+  p.writeSetBegin(TSet(TType.STRUCT, keys.length));
+  foreach (k; keys) NanPoint(k).write(p);
+  p.writeSetEnd();
+  p.writeFieldEnd();
+  p.writeFieldBegin(TField("pointWeights", TType.MAP, 4));
+  p.writeMapBegin(TMap(TType.STRUCT, TType.I32, keys.length));
+  foreach (n, k; keys) { NanPoint(k).write(p); p.writeI32(cast(int)n + 1); }
+  p.writeMapEnd();
+  p.writeFieldEnd();
+  p.writeFieldStop();
+  p.writeStructEnd();
+
+  NanKeys read;
+  read.read(tBinaryProtocol(new TMemoryBuffer(buf.getContents().dup)));
+  assert(read.values.length == 2);
+  assert(read.values[].count!(a => a != a) == 1);
+  assert(read.weights.length == 2);
+  assert(read.weights[1.5] == 4);
+  foreach (k, v; read.weights) if (k != k) assert(v == 3, "the NaN key read last keeps its value");
+  assert(read.points.length == 2);
+  assert(read.pointWeights.length == 2);
+  assert(read.pointWeights[immutable(NanPoint)(1.5)] == 4);
+  assert(read.pointWeights[immutable(NanPoint)(double.nan)] == 3);
+
+  // A struct with a NaN field equals one with another NaN, and hashes alike.
+  auto a = NanPoint(keys[0]), b = NanPoint(keys[1]);
+  assert(a == b);
+  assert(a.toHash() == b.toHash());
+  auto c = NanPoint(1.5), d = NanPoint(2.5);
+  assert(c != d);
+
+  // A list key that holds a NaN cannot be matched in an associative array:
+  // the reader refuses it. Lists without one are read as before.
+  ubyte[] listMessage(double[][] lists, bool asMap) {
+    auto lbuf = new TMemoryBuffer();
+    auto lp = tBinaryProtocol(lbuf);
+    lp.writeStructBegin(TStruct("NanListKeys"));
+    lp.writeFieldBegin(asMap ? TField("listWeights", TType.MAP, 2) : TField("lists", TType.SET, 1));
+    if (asMap) lp.writeMapBegin(TMap(TType.LIST, TType.I32, lists.length));
+    else lp.writeSetBegin(TSet(TType.LIST, lists.length));
+    foreach (l; lists) {
+      lp.writeListBegin(TList(TType.DOUBLE, l.length));
+      foreach (d; l) lp.writeDouble(d);
+      lp.writeListEnd();
+      if (asMap) lp.writeI32(7);
+    }
+    if (asMap) lp.writeMapEnd(); else lp.writeSetEnd();
+    lp.writeFieldEnd();
+    lp.writeFieldStop();
+    lp.writeStructEnd();
+    return lbuf.getContents().dup;
+  }
+  foreach (asMap; [false, true]) {
+    NanListKeys lists;
+    lists.read(tBinaryProtocol(new TMemoryBuffer(listMessage([[1.5], [2.5, 3.5]], asMap))));
+    assert((asMap ? lists.listWeights.length : lists.lists.length) == 2);
+
+    auto ex = collectException!TProtocolException(
+      lists.read(tBinaryProtocol(new TMemoryBuffer(listMessage([[1.5], [keys[0]]], asMap)))));
+    assert(ex !is null && ex.type == TProtocolException.Type.INVALID_DATA);
+  }
 }
