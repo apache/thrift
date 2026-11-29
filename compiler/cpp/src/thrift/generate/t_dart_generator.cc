@@ -2132,6 +2132,11 @@ string t_dart_generator::type_name(t_type* ttype) {
  * @param ttype The type
  * @return Dart type name, i.e. Map<Key, Value>
  */
+static bool is_double_type(t_type* ttype) {
+  ttype = ttype->get_true_type();
+  return ttype->is_base_type() && ((t_base_type*)ttype)->get_base() == t_base_type::TYPE_DOUBLE;
+}
+
 string t_dart_generator::type_name_instantiate(t_type* ttype) {
   ttype = get_true_type(ttype);
 
@@ -2141,10 +2146,18 @@ string t_dart_generator::type_name_instantiate(t_type* ttype) {
     return "int";
   } else if (ttype->is_map()) {
     t_map* tmap = (t_map*)ttype;
+    if (is_double_type(tmap->get_key_type())) {
+      // A plain Map<double, V> keeps every NaN key separately.
+      return "TCollections.doubleMap<" + type_name(tmap->get_val_type()) + ">()";
+    }
     return "<" + type_name(tmap->get_key_type()) + ", "
                   + type_name(tmap->get_val_type()) + ">{}";
   } else if (ttype->is_set()) {
     t_set* tset = (t_set*)ttype;
+    if (is_double_type(tset->get_elem_type())) {
+      // A plain Set<double> keeps every NaN separately.
+      return "TCollections.doubleSet()";
+    }
     return "<" + type_name(tset->get_elem_type()) + ">{}";
   } else if (ttype->is_list()) {
     t_list* tlist = (t_list*)ttype;

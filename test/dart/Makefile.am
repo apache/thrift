@@ -33,7 +33,7 @@ stubs: gen-dart/thrift_test/lib/thrift_test.dart pub-get
 
 precross: stubs
 
-check: stubs recursion-test
+check: stubs recursion-test double-keys-test
 
 # Recursion-depth regression test (THRIFT-6056). The null-safe SDK it needs is
 # now the only kind the library builds against, so it runs as part of check.
@@ -46,6 +46,16 @@ recursion-stubs: gen-dart/Recursive/lib/Recursive.dart
 
 recursion-test: recursion-stubs
 	cd recursion_depth_test; ${DART} test
+
+gen-dart/double_keys/lib/double_keys.dart: double_keys_test/double_keys.thrift
+	$(THRIFT) --gen dart double_keys_test/double_keys.thrift
+
+double-keys-stubs: gen-dart/double_keys/lib/double_keys.dart
+	cd gen-dart/double_keys; ${DARTPUB} get
+	cd double_keys_test; ${DARTPUB} get
+
+double-keys-test: double-keys-stubs
+	cd double_keys_test; ${DART} test
 
 clean-local:
 	$(RM) -r gen-dart/ test_client/.pub
@@ -68,4 +78,5 @@ distdir:
 
 EXTRA_DIST = \
 	test_client \
-	recursion_depth_test
+	recursion_depth_test \
+	double_keys_test

@@ -28,6 +28,7 @@ import 'package:logging/logging.dart';
 
 part 'src/t_application_error.dart';
 part 'src/t_base.dart';
+part 'src/t_collections.dart';
 part 'src/t_error.dart';
 part 'src/t_processor.dart';
 
