@@ -34,6 +34,22 @@ type
     ['{E05C0F9D-A4F5-491D-AADA-C926B4BDB6E4}']
   end;
 
+  // Equality and hash for Double set elements and map keys: a NaN equals a NaN, whatever its bits,
+  // and 0.0 equals -0.0, each with the hash to match. No NaN reaches a floating-point compare,
+  // which would raise EInvalidOp where the invalid-operation exception is unmasked (Win32 default).
+  TThriftDoubleKey = class sealed
+  public
+    class function NaNEquals( const Left, Right : Double) : Boolean;  static;
+    class function NaNHashCode( const Value : Double) : Integer;  static;
+  end;
+
+  // The comparer the containers below use when the caller passes none: for Double the one above,
+  // as the other Thrift libraries read NaN set elements and map keys; the RTL default otherwise.
+  TThriftDefaultComparer<T> = class sealed
+  public
+    class function Get : IEqualityComparer<T>;  static;
+  end;
+
 
   IThriftDictionary<TKey,TValue> = interface(IThriftContainer)
     ['{25EDD506-F9D1-4008-A40F-5940364B7E46}']
@@ -234,6 +250,48 @@ type
 
 implementation
 
+uses
+  Math;
+
+{ TThriftDoubleKey }
+
+class function TThriftDoubleKey.NaNEquals( const Left, Right : Double) : Boolean;
+begin
+  // IsNan tests the bits only
+  if IsNan( Left) or IsNan( Right)
+  then result := IsNan( Left) and IsNan( Right)
+  else result := (Left = Right);
+end;
+
+class function TThriftDoubleKey.NaNHashCode( const Value : Double) : Integer;
+var bits : Int64;
+begin
+  if IsNan( Value)
+  then bits := $7FF8000000000000  // every NaN alike
+  else if Value = 0
+  then bits := 0                  // 0.0 and -0.0 alike
+  else Move( Value, bits, SizeOf( bits));
+  result := TEqualityComparer<Int64>.Default.GetHashCode( bits);
+end;
+
+{ TThriftDefaultComparer<T> }
+
+class function TThriftDefaultComparer<T>.Get : IEqualityComparer<T>;
+begin
+  if TypeInfo(T) = TypeInfo(Double) then begin
+    result := TEqualityComparer<T>.Construct(
+      function( const Left, Right : T) : Boolean
+      begin
+        result := TThriftDoubleKey.NaNEquals( PDouble(@Left)^, PDouble(@Right)^);
+      end,
+      function( const Value : T) : Integer
+      begin
+        result := TThriftDoubleKey.NaNHashCode( PDouble(@Value)^);
+      end);
+  end
+  else result := TEqualityComparer<T>.Default;
+end;
+
 { TThriftHashSetImpl<T>. }
 
 function TThriftHashSetImpl<T>.Add( const item: T) : Boolean;
@@ -255,7 +313,7 @@ end;
 constructor TThriftHashSetImpl<T>.Create( const aCapacity: Integer);
 begin
   inherited Create;
-  FDictionary := TDictionary<T,Byte>.Create( aCapacity);
+  FDictionary := TDictionary<T,Byte>.Create( aCapacity, TThriftDefaultComparer<T>.Get);
 end;
 
 constructor TThriftHashSetImpl<T>.Create( const aCapacity: Integer; const aComparer : IEqualityComparer<T>);
@@ -344,7 +402,7 @@ end;
 constructor TThriftDictionaryImpl<TKey, TValue>.Create(const aCapacity: Integer);
 begin
   inherited Create;
-  FDictionary := TDictionary<TKey,TValue>.Create( aCapacity);
+  FDictionary := TDictionary<TKey,TValue>.Create( aCapacity, TThriftDefaultComparer<TKey>.Get);
 end;
 
 constructor TThriftDictionaryImpl<TKey, TValue>.Create(const aCapacity: Integer; const aComparer : IEqualityComparer<TKey>);

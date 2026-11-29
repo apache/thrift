@@ -73,6 +73,7 @@ type
     procedure JSONProtocolReadWriteTest;
     procedure RecursionDepthTest;
     procedure HashSetTest;
+    procedure DoubleKeysTest;
     {$IFDEF Win64}
     procedure UseInterlockedExchangeAdd64;
     {$ENDIF}
@@ -128,6 +129,7 @@ begin
   JSONProtocolReadWriteTest;
   RecursionDepthTest;
   HashSetTest;
+  DoubleKeysTest;
 end;
 
 
@@ -599,6 +601,44 @@ begin
   end;
 
   FLogger.StartTestGroup( '', test_Unknown);  // no more tests here
+end;
+
+
+procedure TQuickUnitTests.DoubleKeysTest;
+// Double set elements and map keys: every NaN is one value, and 0.0 equals -0.0, as the
+// other Thrift libraries read them. No EInvalidOp either, whatever the FPU exception mask.
+var hashSet : IThriftHashSet<Double>;
+    dict : IThriftDictionary<Double,Integer>;
+    nan1, nan2, nan3, zero, negZero : Double;
+    bits : Int64;
+    i : Integer;
+begin
+  StartTestGroup( 'Double set elements and map keys', test_Containers);
+
+  bits := Int64($7FF8000000000000);  Move( bits, nan1, SizeOf( nan1));
+  bits := Int64($7FF8000000000001);  Move( bits, nan2, SizeOf( nan2));  // with a payload
+  bits := Int64($FFF8000000000000);  Move( bits, nan3, SizeOf( nan3));  // with the sign bit
+  zero := 0;
+  negZero := -zero;
+
+  hashSet := TThriftHashSetImpl<Double>.Create;
+  hashSet.Add( nan1);
+  hashSet.Add( nan2);
+  hashSet.Add( nan3);
+  hashSet.Add( 1.5);
+  hashSet.Add( zero);
+  hashSet.Add( negZero);
+  Expect( hashSet.Count = 3, 'one NaN, one zero and 1.5 in a set of doubles');
+  Expect( hashSet.Contains( nan2), 'the set finds a NaN');
+  Expect( not hashSet.Contains( 2.5), 'the set does not find 2.5');
+
+  dict := TThriftDictionaryImpl<Double,Integer>.Create;
+  for i := 1 to 1000 do dict.AddOrSetValue( nan1, i);
+  dict.AddOrSetValue( nan3, 1001);
+  dict.AddOrSetValue( 1.5, 7);
+  Expect( dict.Count = 2, 'one NaN key and 1.5 in a map keyed by doubles');
+  Expect( dict[nan2] = 1001, 'the NaN key set last keeps its value');
+  Expect( dict[1.5] = 7, 'an ordinary key keeps its value');
 end;
 
 
