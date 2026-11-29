@@ -423,6 +423,17 @@ describe "Struct" do
       expect(Set.new([narrow])).not_to include(wide)
     end
 
+    it "matches a struct whose field holds Float::NAN by eql?, not by ==" do
+      point = SpecNamespace::DoublePoint.new(x: Float::NAN)
+      same_point = SpecNamespace::DoublePoint.new(x: Float::NAN)
+
+      expect(point).to eql(same_point)
+      expect(point.hash).to eq(same_point.hash)
+      expect(point == same_point).to be(false)
+      expect(Set.new([point, same_point]).size).to eq(1)
+      expect(point).not_to eql(SpecNamespace::DoublePoint.new(x: 1.5))
+    end
+
     it "should print enum value names in inspect" do
       expect(SpecNamespace::StructWithSomeEnum.new(some_enum: SpecNamespace::SomeEnum::ONE).inspect).to eq("<SpecNamespace::StructWithSomeEnum some_enum:ONE (0)>")
 

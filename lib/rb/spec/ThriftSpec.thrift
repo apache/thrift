@@ -217,6 +217,18 @@ struct DoubleKeys {
   2: map<double, i32> weights
 }
 
+struct DoublePoint {
+  1: double x
+}
+
+struct NestedDoubleKeys {
+  1: set<list<double>> lists
+  2: map<list<double>, i32> list_weights
+  3: set<DoublePoint> points
+  4: map<DoublePoint, i32> point_weights
+  5: set<My_union> unions
+}
+
 # Recursive types for the struct/union/exception recursion-depth limit specs (THRIFT-6045).
 struct RecTree {
   1: list<RecTree> children

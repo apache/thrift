@@ -140,8 +140,18 @@ module Thrift
       true
     end
 
+    # Hash and Set match keys with eql?. Each field is compared with eql? after an identity check, because the
+    # readers store every NaN as Float::NAN and Float::NAN.eql?(Float::NAN) is false: a struct with a NaN field
+    # then matches an equal one as a set element or map key. == keeps comparing the fields with ==.
     def eql?(other)
-      self.class == other.class && self == other
+      return false unless self.class == other.class
+      each_field do |fid, field_info|
+        name = field_info[:name]
+        mine = send(name)
+        theirs = other.send(name)
+        return false unless mine.equal?(theirs) || mine.eql?(theirs)
+      end
+      true
     end
 
     # This implementation of hash() is inspired by Apache's Java HashCodeBuilder class.

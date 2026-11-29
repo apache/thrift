@@ -159,6 +159,17 @@ describe "Union" do
       expect(union).not_to eq(other_union)
     end
 
+    it "matches a union that holds Float::NAN by eql?, not by ==" do
+      union = SpecNamespace::My_union.new(:double_precision, Float::NAN)
+      same_union = SpecNamespace::My_union.new(:double_precision, Float::NAN)
+
+      expect(union).to eql(same_union)
+      expect(union.hash).to eq(same_union.hash)
+      expect(union == same_union).to be(false)
+      expect(Set.new([union, same_union]).size).to eq(1)
+      expect(union).not_to eql(SpecNamespace::My_union.new(:double_precision, 1.5))
+    end
+
     it "should properly reset setfield and setvalue" do
       union = SpecNamespace::My_union.new(:integer32, 25)
       expect(union.get_set_field).to eq(:integer32)

@@ -103,7 +103,13 @@ module Thrift
     def ==(other)
       other.equal?(self) || (other.instance_of?(self.class) && @setfield == other.get_set_field && @value == other.get_value)
     end
-    alias_method :eql?, :==
+
+    # As Struct#eql?: the value is compared with eql? after an identity check, so a union holding Float::NAN
+    # matches an equal one as a set element or map key.
+    def eql?(other)
+      other.equal?(self) || (other.instance_of?(self.class) && @setfield == other.get_set_field &&
+        (@value.equal?(other.get_value) || @value.eql?(other.get_value)))
+    end
 
     def hash
       [self.class.name, @setfield, @value].hash
