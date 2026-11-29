@@ -4537,9 +4537,9 @@ string t_c_glib_generator::generate_hash_func_from_type(t_type* ttype) {
     case t_base_type::TYPE_I32:
       return "g_int_hash";
     case t_base_type::TYPE_I64:
-      return "g_int64_hash";
+      return "thrift_int64_hash";
     case t_base_type::TYPE_DOUBLE:
-      return "g_double_hash";
+      return "thrift_double_hash";
     case t_base_type::TYPE_STRING:
       return "g_str_hash";
     default:
@@ -4577,7 +4577,7 @@ string t_c_glib_generator::generate_cmp_func_from_type(t_type* ttype) {
     case t_base_type::TYPE_I64:
       return "g_int64_equal";
     case t_base_type::TYPE_DOUBLE:
-      return "g_double_equal";
+      return "thrift_double_equal";
     case t_base_type::TYPE_STRING:
       return "g_str_equal";
     default:

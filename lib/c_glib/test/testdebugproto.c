@@ -25,6 +25,7 @@
 #define M_PI 3.1415926535897932385
 #endif
 
+#include <thrift/c_glib/thrift.h>
 #include <thrift/c_glib/protocol/thrift_protocol.h>
 #include <thrift/c_glib/protocol/thrift_binary_protocol.h>
 #include <thrift/c_glib/transport/thrift_memory_buffer.h>
@@ -877,6 +878,189 @@ test_services_inherited (void)
   g_object_unref (protocol);
 }
 
+/* Writes a CompactProtoTestStruct message with INTS in field 23 (set<i64>) and DOUBLES in field 24
+ * (set<double>) and as the keys of field 33 (map<double, i8>, each key's value its index), element by
+ * element, so that it can hold values the generated containers fold together. */
+static GByteArray *
+write_container_key_message (const gdouble *doubles, gint n_doubles,
+                             const gint64 *ints, gint n_ints)
+{
+  ThriftMemoryBuffer *mb;
+  ThriftProtocol *protocol;
+  GError *error = NULL;
+  GByteArray *message;
+  gint i;
+
+  mb = g_object_new (THRIFT_TYPE_MEMORY_BUFFER,
+                     "buf_size", (guint) (64 + 16 * (n_doubles + n_ints)), NULL);
+  protocol = g_object_new (THRIFT_TYPE_BINARY_PROTOCOL, "transport", mb, NULL);
+
+  thrift_protocol_write_struct_begin (protocol, "CompactProtoTestStruct", &error);
+  thrift_protocol_write_field_begin (protocol, "i64_set", T_SET, 23, &error);
+  thrift_protocol_write_set_begin (protocol, T_I64, n_ints, &error);
+  for (i = 0; i < n_ints; i++)
+    thrift_protocol_write_i64 (protocol, ints[i], &error);
+  thrift_protocol_write_set_end (protocol, &error);
+  thrift_protocol_write_field_end (protocol, &error);
+  thrift_protocol_write_field_begin (protocol, "double_set", T_SET, 24, &error);
+  thrift_protocol_write_set_begin (protocol, T_DOUBLE, n_doubles, &error);
+  for (i = 0; i < n_doubles; i++)
+    thrift_protocol_write_double (protocol, doubles[i], &error);
+  thrift_protocol_write_set_end (protocol, &error);
+  thrift_protocol_write_field_end (protocol, &error);
+  thrift_protocol_write_field_begin (protocol, "double_byte_map", T_MAP, 33, &error);
+  thrift_protocol_write_map_begin (protocol, T_DOUBLE, T_BYTE, n_doubles, &error);
+  for (i = 0; i < n_doubles; i++)
+  {
+    thrift_protocol_write_double (protocol, doubles[i], &error);
+    thrift_protocol_write_byte (protocol, (gint8) i, &error);
+  }
+  thrift_protocol_write_map_end (protocol, &error);
+  thrift_protocol_write_field_end (protocol, &error);
+  thrift_protocol_write_field_stop (protocol, &error);
+  thrift_protocol_write_struct_end (protocol, &error);
+  g_assert_no_error (error);
+
+  message = g_byte_array_new ();
+  g_byte_array_append (message, mb->buf->data, mb->buf->len);
+  g_object_unref (protocol);
+  g_object_unref (mb);
+  return message;
+}
+
+static TTestCompactProtoTestStruct *
+read_container_key_message (const GByteArray *message)
+{
+  GByteArray *copy = g_byte_array_new ();
+  ThriftMemoryBuffer *mb;
+  ThriftProtocol *protocol;
+  TTestCompactProtoTestStruct *object;
+  GError *error = NULL;
+
+  g_byte_array_append (copy, message->data, message->len);
+  mb = g_object_new (THRIFT_TYPE_MEMORY_BUFFER, "buf", copy,
+                     "buf_size", (guint) (message->len + 16), NULL);
+  protocol = g_object_new (THRIFT_TYPE_BINARY_PROTOCOL, "transport", mb, NULL);
+  object = g_object_new (T_TEST_TYPE_COMPACT_PROTO_TEST_STRUCT, NULL);
+
+  g_assert_cmpint (thrift_struct_read (THRIFT_STRUCT (object), protocol, &error), >, 0);
+  g_assert_no_error (error);
+
+  g_object_unref (protocol);
+  g_object_unref (mb);
+  return object;
+}
+
+static gdouble
+double_from_bits (guint64 bits)
+{
+  gdouble d;
+  memcpy (&d, &bits, sizeof d);
+  return d;
+}
+
+static void
+test_container_keys_nan (void)
+{
+  /* Separate NaNs, with and without a payload or a sign bit, are one set
+   * element and one map key, as 0.0 and -0.0 are. */
+  gdouble doubles[6];
+  GByteArray *message;
+  TTestCompactProtoTestStruct *object;
+  gdouble key;
+  gint8 *value;
+
+  doubles[0] = double_from_bits (G_GUINT64_CONSTANT (0x7ff8000000000000));
+  doubles[1] = double_from_bits (G_GUINT64_CONSTANT (0x7ff8000000000001));
+  doubles[2] = double_from_bits (G_GUINT64_CONSTANT (0xfff8000000000000));
+  doubles[3] = 1.5;
+  doubles[4] = 0.0;
+  doubles[5] = -0.0;
+
+  message = write_container_key_message (doubles, 6, NULL, 0);
+  object = read_container_key_message (message);
+  g_assert_cmpint (g_hash_table_size (object->double_set), ==, 3);
+  g_assert_cmpint (g_hash_table_size (object->double_byte_map), ==, 3);
+
+  /* The NaN key read last keeps its value. */
+  key = doubles[0];
+  value = g_hash_table_lookup (object->double_byte_map, &key);
+  g_assert_nonnull (value);
+  g_assert_cmpint (*value, ==, 2);
+
+  g_object_unref (object);
+  g_byte_array_free (message, TRUE);
+}
+
+static void
+test_container_keys_distinct (void)
+{
+  /* Doubles that differ only after the decimal point, and i64 values that
+   * differ only in their upper 32 bits, stay separate elements. */
+  gdouble doubles[1000];
+  gint64 ints[1000];
+  GByteArray *message;
+  TTestCompactProtoTestStruct *object;
+  gint i;
+
+  for (i = 0; i < 1000; i++)
+  {
+    doubles[i] = (gdouble) (i + 1) / 1001.0;
+    ints[i] = ((gint64) (i + 1) << 32) | (i + 1);
+  }
+  message = write_container_key_message (doubles, 1000, ints, 1000);
+  object = read_container_key_message (message);
+  g_assert_cmpint (g_hash_table_size (object->double_set), ==, 1000);
+  g_assert_cmpint (g_hash_table_size (object->double_byte_map), ==, 1000);
+  g_assert_cmpint (g_hash_table_size (object->i64_set), ==, 1000);
+
+  g_object_unref (object);
+  g_byte_array_free (message, TRUE);
+}
+
+static void
+test_container_key_hash_functions (void)
+{
+  /* The hash functions the generated containers use for i64 and double keys
+   * take all 64 bits into account, and agree with thrift_double_equal. */
+  GHashTable *seen = g_hash_table_new (g_direct_hash, g_direct_equal);
+  gdouble nan = double_from_bits (G_GUINT64_CONSTANT (0x7ff8000000000000));
+  gdouble other_nan = double_from_bits (G_GUINT64_CONSTANT (0xfff8000000000001));
+  gdouble zero = 0.0, negative_zero = -0.0, a = 1.5, b = 2.5;
+  gint i;
+
+  for (i = 1; i <= 1000; i++)
+  {
+    gdouble d = (gdouble) i / 1001.0;
+    g_hash_table_add (seen, GUINT_TO_POINTER (thrift_double_hash (&d)));
+  }
+  g_assert_cmpint (g_hash_table_size (seen), ==, 1000);
+
+  g_hash_table_remove_all (seen);
+  for (i = 1; i <= 1000; i++)
+  {
+    gint64 k = ((gint64) i << 32) | i;
+    g_hash_table_add (seen, GUINT_TO_POINTER (thrift_int64_hash (&k)));
+  }
+  g_assert_cmpint (g_hash_table_size (seen), ==, 1000);
+
+  g_hash_table_remove_all (seen);
+  for (i = 1; i <= 1000; i++)
+  {
+    gint64 k = (gint64) i << 32;
+    g_hash_table_add (seen, GUINT_TO_POINTER (thrift_int64_hash (&k)));
+  }
+  g_assert_cmpint (g_hash_table_size (seen), ==, 1000);
+  g_hash_table_destroy (seen);
+
+  g_assert (thrift_double_equal (&nan, &other_nan));
+  g_assert_cmpuint (thrift_double_hash (&nan), ==, thrift_double_hash (&other_nan));
+  g_assert (thrift_double_equal (&zero, &negative_zero));
+  g_assert_cmpuint (thrift_double_hash (&zero), ==, thrift_double_hash (&negative_zero));
+  g_assert (!thrift_double_equal (&a, &b));
+  g_assert (!thrift_double_equal (&nan, &a));
+}
+
 /* A generated reader allocates temporaries for a container element before
  * the element is inserted into its container. When a later read inside the
  * same element fails, those temporaries must be released on the error path.
@@ -1201,6 +1385,16 @@ main(int argc, char *argv[])
   g_test_add_func
     ("/testdebugproto/DebugProto/Services/Inherited",
      test_services_inherited);
+
+  g_test_add_func
+    ("/testdebugproto/DebugProto/Reader/ContainerKeysNaN",
+     test_container_keys_nan);
+  g_test_add_func
+    ("/testdebugproto/DebugProto/Reader/ContainerKeysDistinct",
+     test_container_keys_distinct);
+  g_test_add_func
+    ("/testdebugproto/DebugProto/ContainerKeyHashFunctions",
+     test_container_key_hash_functions);
 
 #ifdef TEST_HAVE_MALLINFO2
   g_test_add_func

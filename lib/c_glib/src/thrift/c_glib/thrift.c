@@ -17,6 +17,8 @@
  * under the License.
  */
 
+#include <string.h>
+
 #include <thrift/c_glib/thrift.h>
 
 /**
@@ -91,6 +93,55 @@ gboolean thrift_int16_equal(gconstpointer a, gconstpointer b)
   const gint16* pa = a;
   const gint16* pb = b;
   return *pa == *pb;
+}
+
+/* Spreads all 64 bits over the result: the finalizer of MurmurHash3 (public domain). */
+static guint64 thrift_mix64(guint64 k)
+{
+  k ^= k >> 33;
+  k *= G_GUINT64_CONSTANT(0xff51afd7ed558ccd);
+  k ^= k >> 33;
+  k *= G_GUINT64_CONSTANT(0xc4ceb9fe1a85ec53);
+  k ^= k >> 33;
+  return k;
+}
+
+guint thrift_int64_hash(gconstpointer v)
+{
+  const gint64* p = v;
+  return p ? (guint) thrift_mix64((guint64) *p) : 0;
+}
+
+guint thrift_double_hash(gconstpointer v)
+{
+  const gdouble* p = v;
+  gdouble d;
+  guint64 bits;
+
+  if (!p) {
+    return 0;
+  }
+  d = *p;
+  if (d != d) {
+    bits = G_GUINT64_CONSTANT(0x7ff8000000000000);  /* every NaN */
+  } else if (d == 0.0) {
+    bits = 0;  /* 0.0 and -0.0 */
+  } else {
+    memcpy(&bits, &d, sizeof bits);
+  }
+  return (guint) thrift_mix64(bits);
+}
+gboolean thrift_double_equal(gconstpointer a, gconstpointer b)
+{
+  if (a == b) {
+    return TRUE;
+  }
+  if (!a || !b) {
+    return FALSE;
+  }
+  const gdouble* pa = a;
+  const gdouble* pb = b;
+  return *pa == *pb || (*pa != *pa && *pb != *pb);
 }
 
 void
