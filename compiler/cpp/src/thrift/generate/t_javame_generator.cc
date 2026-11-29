@@ -1225,6 +1225,9 @@ void t_javame_generator::generate_java_struct_equality(ostream& out, t_struct* t
       unequal = "TBaseHelper.compareTo(this." + name + ", that." + name + ") != 0";
     } else if (can_be_null) {
       unequal = "!this." + name + ".equals(that." + name + ")";
+    } else if (t->is_base_type() && ((t_base_type*)t)->get_base() == t_base_type::TYPE_DOUBLE) {
+      // As java.lang.Double.equals and hashCode() have it: a NaN field equals a NaN field.
+      unequal = "Double.doubleToLongBits(this." + name + ") != Double.doubleToLongBits(that." + name + ")";
     } else {
       unequal = "this." + name + " != that." + name;
     }
@@ -1238,9 +1241,71 @@ void t_javame_generator::generate_java_struct_equality(ostream& out, t_struct* t
   scope_down(out);
   out << '\n';
 
+  // hashCode() agrees with equals() above: the same fields, binary fields by content, double fields by
+  // their bits (Double.doubleToLongBits), containers and structs through their own hashCode().
+  const int MUL = 8191;
+  const int B_YES = 131071;
+  const int B_NO = 524287;
   out << indent() << "public int hashCode() {" << '\n';
   indent_up();
-  indent(out) << "return 0;" << '\n';
+  indent(out) << "int hashCode = 1;" << '\n';
+
+  for (m_iter = members.begin(); m_iter != members.end(); ++m_iter) {
+    out << '\n';
+
+    t_type* t = get_true_type((*m_iter)->get_type());
+    bool is_optional = (*m_iter)->get_req() == t_field::T_OPTIONAL;
+    bool can_be_null = type_can_be_null(t);
+    string name = (*m_iter)->get_name();
+
+    if (is_optional || can_be_null) {
+      indent(out) << "hashCode = hashCode * " << MUL << " + ((" << generate_isset_check(*m_iter)
+                  << ") ? " << B_YES << " : " << B_NO << ");" << '\n';
+      indent(out) << "if (" + generate_isset_check(*m_iter) + ")" << '\n';
+      indent_up();
+    }
+
+    if (t->is_enum()) {
+      indent(out) << "hashCode = hashCode * " << MUL << " + " << name << ".getValue();" << '\n';
+    } else if (t->is_binary()) {
+      indent(out) << "hashCode = hashCode * " << MUL << " + TBaseHelper.hashCode(" << name << ");"
+                  << '\n';
+    } else if (t->is_base_type()) {
+      switch (((t_base_type*)t)->get_base()) {
+      case t_base_type::TYPE_STRING:
+        indent(out) << "hashCode = hashCode * " << MUL << " + " << name << ".hashCode();" << '\n';
+        break;
+      case t_base_type::TYPE_BOOL:
+        indent(out) << "hashCode = hashCode * " << MUL << " + ((" << name << ") ? " << B_YES
+                    << " : " << B_NO << ");" << '\n';
+        break;
+      case t_base_type::TYPE_I8:
+        indent(out) << "hashCode = hashCode * " << MUL << " + (int) (" << name << ");" << '\n';
+        break;
+      case t_base_type::TYPE_I16:
+      case t_base_type::TYPE_I32:
+        indent(out) << "hashCode = hashCode * " << MUL << " + " << name << ";" << '\n';
+        break;
+      case t_base_type::TYPE_I64:
+      case t_base_type::TYPE_DOUBLE:
+        indent(out) << "hashCode = hashCode * " << MUL << " + TBaseHelper.hashCode(" << name << ");"
+                    << '\n';
+        break;
+      default:
+        throw std::logic_error("compiler error: the following base type has no hashcode generator: "
+                               + t_base_type::t_base_name(((t_base_type*)t)->get_base()));
+      }
+    } else {
+      indent(out) << "hashCode = hashCode * " << MUL << " + " << name << ".hashCode();" << '\n';
+    }
+
+    if (is_optional || can_be_null) {
+      indent_down();
+    }
+  }
+
+  out << '\n';
+  indent(out) << "return hashCode;" << '\n';
   indent_down();
   indent(out) << "}" << '\n' << '\n';
 }

@@ -509,6 +509,7 @@ jobs:
         working-directory: lib/javame
         run: |
           ../../compiler/cpp/thrift --gen javame -o . test/RecursionDepth.thrift
+          ../../compiler/cpp/thrift --gen javame -o . test/HashCode.thrift
           javac -d "$RUNNER_TEMP/javame" \
             $(find src -name '*.java' ! -name 'THttpClient.java') \
             gen-javame/*.java test/*.java

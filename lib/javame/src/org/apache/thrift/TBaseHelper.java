@@ -104,12 +104,30 @@ public class TBaseHelper {
             return sizeCompare;
         }
         for (int i = 0; i < a.length; i++) {
-            int byteCompare = compareTo(a, b);
+            int byteCompare = compareTo(a[i], b[i]);
             if (byteCompare != 0) {
                 return byteCompare;
             }
         }
         return 0;
+    }
+
+    // The hash codes the generated hashCode() combines, in line with equals(): CLDC 1.1 has no static
+    // Long.hashCode, Double.hashCode or Arrays.hashCode, so these spell out what Java SE's do.
+    public static int hashCode(long value) {
+        return (int) (value ^ (value >>> 32));
+    }
+
+    public static int hashCode(double value) {
+        return hashCode(Double.doubleToLongBits(value));
+    }
+
+    public static int hashCode(byte[] value) {
+        int hashCode = 1;
+        for (int i = 0; i < value.length; i++) {
+            hashCode = 31 * hashCode + value[i];
+        }
+        return hashCode;
     }
 
     public static int compareTo(Object a, Object b) {
