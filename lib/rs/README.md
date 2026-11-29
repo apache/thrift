@@ -68,6 +68,9 @@ Breaking changes are minimized. When they are made they will be outlined below w
 
 * **[THRIFT-6162]** - The library moved to the Rust 2024 edition and requires Rust 1.85 or higher.
   Previously the documented minimum was Rust 1.65 (1.71 with the `rustls` feature).
+* `TFramedReadTransportFactory` is no longer a unit struct. Create it with `TFramedReadTransportFactory::new()`
+  or `Default`, or with `TFramedReadTransportFactory::with_config()` to hand a `TConfiguration` to the transports
+  it creates.
 
 ##### Thrift 0.15.0
 

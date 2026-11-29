@@ -207,6 +207,13 @@ strings. `read_byte` must return the next byte as an Integer from 0 to 255, or r
 an error at end of input. The same rule applies to custom `LookaheadReader` hooks.
 Transports without `read_byte` still use `read(1)`.
 
+The readers store every NaN they read as the one `Float::NAN` object, and
+`Thrift::Struct#eql?` and `Thrift::Union#eql?` compare each field with `eql?` after an
+identity check instead of with `==`. A set element or map key that is a NaN, or holds
+one in a list, struct or union, now matches an equal one, so repeated NaNs read into a
+`Set` or `Hash` become one entry. `==` still compares fields with `==`, under which a
+NaN equals nothing, and the sign and payload bits of a NaN read are not kept.
+
 ### 0.25.0
 
 Ruby 2.7 support has been removed because the runtime reached end of life on

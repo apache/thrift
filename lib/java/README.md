@@ -296,6 +296,13 @@ http://gradle.org/
 
 # Breaking Changes
 
+## 0.26.0
+
+- The generated `equals()` compares `double` fields with `Double.compare()`, as
+`java.lang.Double.equals()`, the generated `hashCode()` and `compareTo()` already do:
+a NaN field now equals a NaN field, and `0.0` and `-0.0` no longer compare equal.
+Regenerate your code to get the new `equals()`.
+
 ## 0.24.0
 
 - `TProtocolUtil.setMaxSkipDepth(int depth)` has been deprecated and 

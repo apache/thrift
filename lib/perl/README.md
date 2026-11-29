@@ -154,6 +154,15 @@ argument of `Thrift::BinaryProtocol->new` and the first of
 
 `my $protocol = Thrift::BinaryProtocol->new($transport, 0);`
 
+## 0.26.0
+
+`Thrift::HttpClient` now refuses an HTTP response larger than its maximum response size,
+whatever the status of the response, with a `Thrift::TTransportException` of type
+`SIZE_LIMIT`. The maximum defaults to `Thrift::HttpClient::DEFAULT_MAX_RESPONSE_SIZE`,
+16384000 bytes, and is changed with `setMaxResponseSize()`:
+
+`$client->setMaxResponseSize(64 * 1024 * 1024);`
+
 # Deprecations
 
 ## 0.11.0

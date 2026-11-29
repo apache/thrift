@@ -67,6 +67,10 @@ apcu_fetch(), apcu_store()
 
 # Breaking Changes
 
+## 0.26.0
+
+1. `TCurlClient::read()` returns the end of a response only once. A `read()` with nothing left to return throws a `TTransportException`, as `THttpClient::read()` does; before, every later `read()` returned the last bytes of the response again.
+
 ## 0.25.0
 
 1. `TJSONProtocol` now holds a string, binary or numeric value to the same maximum string size as `TBinaryProtocol` and `TCompactProtocol`, and reports a longer one with a `TProtocolException` of type `SIZE_LIMIT`. A JSON value carries no length in front of it, so the maximum applies to the bytes it takes on the wire while it is read. The maximum defaults to `TProtocol::DEFAULT_MAX_STRING_SIZE`, 16384000 bytes; it is an optional constructor argument of `TJSONProtocol` and of `TJSONProtocolFactory`; pass `0` to read values of any length, as before.

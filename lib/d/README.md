@@ -76,6 +76,13 @@ used to stand in for host names in its place -- "f*.example.com" matched
 unchanged. A certificate affected needs reissuing with the host, or a
 whole-label wildcard, in its subjectAltName.
 
+The opEquals of TStructHelpers treats a NaN field as equal to a NaN field, also
+at the same place in floating-point array fields. Reading keeps one NaN among
+double set elements and map keys (for a map, with the value read last), and
+refuses a set element or map key of a list type that holds a NaN, which an
+associative array could never match, with a TProtocolException of type
+INVALID_DATA.
+
 ### 0.25.0
 
 thrift.transport.http compares a header name in full instead of by prefix, so a
