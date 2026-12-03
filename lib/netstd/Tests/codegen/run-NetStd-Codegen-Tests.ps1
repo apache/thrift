@@ -183,6 +183,9 @@ function TestIdlFile([string] $idl) {
 		return $false
 	}
 
+	# Native unions use a consumer-owned compatibility attribute on older targets.
+	copy-item ([System.IO.Path]::Combine($PSScriptRoot, "UnionAttribute.cs")) $gendir
+
 	# generate solution
 	$slnxfile = [System.IO.Path]::Combine($gendir, "$TESTAPP.slnx")
 	if( -not (test-path $slnxfile)) {
