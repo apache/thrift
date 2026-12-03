@@ -631,6 +631,11 @@ jobs:
           echo "$GITHUB_WORKSPACE/compiler/cpp" >> "$GITHUB_PATH"
           compiler/cpp/thrift -version
 
+      - name: Native union compiler contracts (C# 14 and C# 15)
+        # Run once where both SDKs are installed; the suite tests .NET 10 and 11.
+        if: matrix.dotnet-version == 10
+        run: python3 lib/netstd/Tests/codegen/native_union_compile_test.py compiler/cpp/thrift -v
+
       - name: Run netstd codegen tests
         shell: pwsh
         run: |
