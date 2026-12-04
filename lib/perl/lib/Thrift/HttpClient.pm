@@ -66,13 +66,16 @@ sub setTimeout
 
 #
 # Sets the largest HTTP response body, in bytes, that flush() accepts.
+# 0 or undef removes the limit, as 0 does for Thrift::BinaryProtocol. 0 is
+# stored as undef because LWP::UserAgent::max_size() reads 0 as a limit of
+# zero bytes and undef as no limit.
 #
 sub setMaxResponseSize
 {
     my $self = shift;
     my $size = shift;
 
-    $self->{maxResponseSize} = $size;
+    $self->{maxResponseSize} = $size ? $size : undef;
 }
 
 sub setRecvTimeout

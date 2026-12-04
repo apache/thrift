@@ -39,7 +39,7 @@ BEGIN {
 use Thrift::HttpClient;
 use Thrift::Transport;
 
-plan tests => 8;
+plan tests => 12;
 
 # An HTTP peer that answers each request with the status and a body of as many
 # bytes as the request path names: /<size> or /<status>/<size>.
@@ -64,6 +64,16 @@ if ($pid == 0) {
     POSIX::_exit(0);
 }
 my $base = 'http://127.0.0.1:' . $listener->sockport;
+
+# Stop the peer however the test ends, so that a failure that dies does not
+# leave it holding the output of prove open.
+END {
+    local $?;
+    if ($pid) {
+        kill 'KILL', $pid;
+        waitpid($pid, 0);
+    }
+}
 
 sub flush_error {
     my ($client) = @_;
@@ -120,7 +130,8 @@ is(Thrift::HttpClient::DEFAULT_MAX_RESPONSE_SIZE, 16384000, 'the default maximum
     my $error = flush_error($client);
     ok(!defined($error), 'a response exactly at the maximum is accepted')
         or diag(ref($error) ? $error->{message} : $error);
-    is($client->read($limit), 'x' x $limit, 'the whole body is returned');
+    my $body = eval { $client->read($limit) };
+    is($body, 'x' x $limit, 'the whole body is returned');
 }
 
 # The default maximum is in force when none is set.
@@ -133,5 +144,17 @@ is(Thrift::HttpClient::DEFAULT_MAX_RESPONSE_SIZE, 16384000, 'the default maximum
         'a response over the default maximum is refused');
 }
 
-kill 'KILL', $pid;
-waitpid($pid, 0);
+# 0 and undef remove the limit. 0 is stored as undef, which LWP reads as no
+# limit; LWP would read 0 itself as a limit of zero bytes.
+for my $none (undef, 0) {
+    my $name = defined($none) ? '0' : 'undef';
+    my $size = Thrift::HttpClient::DEFAULT_MAX_RESPONSE_SIZE + 1;
+    my $client = Thrift::HttpClient->new("$base/$size");
+    $client->setMaxResponseSize($none);
+
+    my $error = flush_error($client);
+    ok(!defined($error), "a response over the default maximum is accepted with $name")
+        or diag(ref($error) ? $error->{message} : $error);
+    my $body = eval { $client->read($size) };
+    is(defined($body) ? length($body) : undef, $size, "the whole body is returned with $name");
+}
