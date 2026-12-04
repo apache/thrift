@@ -180,8 +180,9 @@ handles itself.
 
 ## Development and Tests
 
-- `bundle exec rake spec` runs the Ruby specs. It expects a built Thrift
-  compiler at `../../compiler/cpp/thrift`.
+- `bundle exec rake spec` runs the Ruby specs. It uses the Thrift compiler
+  named by the `THRIFT` environment variable, or `../../compiler/cpp/thrift`
+  when that is not set.
 - `bundle exec rake test` runs the cross-language test suite; it must be
   executed from a full Thrift checkout.
 - `bundle exec rake build_ext` (implicit in the tasks above) compiles the
