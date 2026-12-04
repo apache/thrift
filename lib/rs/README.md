@@ -41,7 +41,7 @@ feature:
 ```toml
 [dependencies]
 thrift = { version = "x.y.z", features = ["rustls"] }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 ```
 
 Applications construct a rustls `ClientConfig` or `ServerConfig` and pass it to
@@ -71,6 +71,9 @@ Breaking changes are minimized. When they are made they will be outlined below w
 * `TFramedReadTransportFactory` is no longer a unit struct. Create it with `TFramedReadTransportFactory::new()`
   or `Default`, or with `TFramedReadTransportFactory::with_config()` to hand a `TConfiguration` to the transports
   it creates.
+* The TLS example above now uses rustls's `aws_lc_rs` provider, which prefers post-quantum key exchange
+  (X25519MLKEM768); rustls 0.23.48 deprecates the `ring` provider, which has none. Existing configurations keep
+  working. aws-lc-rs needs a C compiler; see its [requirements](https://aws.github.io/aws-lc-rs/requirements/).
 
 ##### Thrift 0.15.0
 
