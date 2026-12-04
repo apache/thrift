@@ -205,7 +205,7 @@ TEST_CASE("t_rb_generator formats multiline Ruby literals, calls, and field meta
     const string constants = read_file("gen-rb/test_multiline_layout_constants.rb");
     const string expected_item_constant =
         "ITEM = ::Item.new({\n"
-        "  %q\"value\" => %q\"one\",\n"
+        "  \"value\" => \"one\",\n"
         "})";
     const string expected_set_constant =
         "IDS = Set.new([\n"

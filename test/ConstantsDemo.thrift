@@ -81,6 +81,24 @@ const set<i32> GEN_SET = [ 235, 235, 53235 ]
 
 const set<uuid> GUID_SET = [ '{00112233-4455-6677-8899-aaBBccDDeeFF}', '00000000-4444-CCCC-ffff-0123456789ab' ]
 
+// string values that need escaping in generated code
+const string ESCAPED_NEWLINE = "a\nb"
+const string ESCAPED_CARRIAGE_RETURN = "a\rb"
+const string ESCAPED_TAB = "a\tb"
+const string ESCAPED_DOUBLE_QUOTE = "say \"hi\""
+const string ESCAPED_BACKSLASH = "C:\\Temp"
+const string ESCAPED_DOLLAR = "a$b"
+const string ESCAPED_SINGLE_QUOTE = 'don\'t'
+const string ESCAPED_INTERPOLATION = "#{x} #$y #@z"
+const list<string> ESCAPED_LIST = [ "a\nb", "a\tb" ]
+const map<string,string> ESCAPED_MAP = { "k\n" : "v\t" }
+
+struct StringDefaults {
+  1: string text = "a\nb\t\"#{x}\"\\"
+}
+
+const StringDefaults ESCAPED_STRUCT = { 'text' : "x\ty" }
+
 exception Blah {
   1:  i32 bing }
 

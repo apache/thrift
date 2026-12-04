@@ -43,6 +43,27 @@ describe "ConstantsDemo" do
     expect(ConstantsDemo::GEN_STRING).to eq("asldkjasfd")
   end
 
+  it "should interpret escape sequences in string constants" do
+    expect(ConstantsDemo::ESCAPED_NEWLINE).to eq("a\nb")
+    expect(ConstantsDemo::ESCAPED_CARRIAGE_RETURN).to eq("a\rb")
+    expect(ConstantsDemo::ESCAPED_TAB).to eq("a\tb")
+    expect(ConstantsDemo::ESCAPED_DOUBLE_QUOTE).to eq('say "hi"')
+    expect(ConstantsDemo::ESCAPED_BACKSLASH).to eq('C:\\Temp')
+    expect(ConstantsDemo::ESCAPED_DOLLAR).to eq("a$b")
+    expect(ConstantsDemo::ESCAPED_SINGLE_QUOTE).to eq("don't")
+  end
+
+  it "should not interpolate string constants" do
+    expect(ConstantsDemo::ESCAPED_INTERPOLATION).to eq('#{x} #$y #@z')
+  end
+
+  it "should escape strings inside containers, struct constants and field defaults" do
+    expect(ConstantsDemo::ESCAPED_LIST).to eq(["a\nb", "a\tb"])
+    expect(ConstantsDemo::ESCAPED_MAP).to eq({ "k\n" => "v\t" })
+    expect(ConstantsDemo::ESCAPED_STRUCT.text).to eq("x\ty")
+    expect(ConstantsDemo::StringDefaults.new.text).to eq("a\nb\t\"\#{x}\"\\")
+  end
+
   it "should have correct uuid constants" do
     expect(ConstantsDemo::GEN_UUID).to eq("00000000-4444-CCCC-ffff-0123456789ab")
     expect(ConstantsDemo::GEN_GUID).to eq("00112233-4455-6677-8899-aaBBccDDeeFF")
