@@ -24,7 +24,7 @@ require "rake/clean"
 require "rspec/core/rake_task"
 require "bundler/gem_tasks"
 
-THRIFT = "../../compiler/cpp/thrift"
+THRIFT = ENV.fetch("THRIFT", "../../compiler/cpp/thrift")
 
 task default: [:gem]
 task spec: [:'gen-rb', :build_ext, :realspec, :flatspec]
