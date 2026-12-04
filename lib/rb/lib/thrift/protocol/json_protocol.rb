@@ -200,6 +200,7 @@ module Thrift
       @context = JSONContext.new
       @contexts = Array.new
       @reader = LookaheadReader.new(trans)
+      @reset_message_size = trans.respond_to?(:message_boundaries?) && trans.message_boundaries?
     end
 
     def get_type_name_for_type_id(id)
@@ -723,6 +724,7 @@ module Thrift
     end
 
     def read_message_begin
+      trans.reset_message_size if @reset_message_size
       read_json_array_start
       version = read_json_integer
       if (version != @@kThriftVersion1)

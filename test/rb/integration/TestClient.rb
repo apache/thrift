@@ -44,7 +44,8 @@ ARGV.each do |a|
     puts "\t--port arg (=9090) \t Port number to listen \t not valid with domain-socket"
     puts "\t--protocol arg (=binary) \t protocol: accel, binary, compact, json, header, multi, multic, multih, multij"
     puts "\t--ssl \t use ssl \t not valid with domain-socket"
-    puts "\t--transport arg (=buffered) transport: buffered, framed, header, http"
+    puts "\t--transport arg (=buffered) transport: buffered, framed, header, http, zlib"
+    puts "\t--zlib \t use zlib (same as --transport=zlib)"
     exit
   elsif a.start_with?("--domain-socket")
     $domain_socket = a.split("=")[1]
@@ -58,6 +59,8 @@ ARGV.each do |a|
     $transport = a.split("=")[1]
   elsif a.start_with?("--port")
     $port = a.split("=")[1].to_i
+  elsif a == "--zlib"
+    $transport = "zlib"
   end
 end
 
@@ -105,6 +108,8 @@ class SimpleClientTest < Test::Unit::TestCase
           @transport = Thrift::FramedTransport.new(socket)
         elsif $transport == "header"
           @transport = Thrift::HeaderTransport.new(socket)
+        elsif $transport == "zlib"
+          @transport = Thrift::ZlibTransport.new(socket)
         else
           raise "Unknown transport type"
         end

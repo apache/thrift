@@ -417,8 +417,11 @@ best-effort, not guaranteed.
 - `Thrift::NonblockingServer` expects framed input. Use
   `Thrift::FramedTransport` with it on the wire.
 - Client and server must agree on transport and protocol choices. If you
-  switch to SSL, HTTP, header transport, compact protocol, or namespaced
-  generated code, update both ends together.
+  switch to SSL, HTTP, header transport, zlib transport, compact protocol, or
+  namespaced generated code, update both ends together.
+- `Thrift::ZlibTransport` works with the zlib transports of the other Thrift
+  libraries. A message may decompress to at most 16,384,000 bytes by default;
+  pass `max_decompressed_size:` to change it.
 - HTTPS client transport and `Thrift::SSLSocket` verify peers by default.
   When no SSL context is provided, `Thrift::SSLSocket` creates one with peer
   verification and the system certificate store. Thrift passes a supplied

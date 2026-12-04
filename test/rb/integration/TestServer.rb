@@ -151,7 +151,8 @@ parser = OptionParser.new do |opts|
   opts.on("--port=PORT", Integer, "Port number to listen (not valid with domain-socket)") { |v| options[:port] = v }
   opts.on("--protocol=PROTO", String, "protocol: accel, binary, compact, json, header, multi, multic, multih, multij") { |v| options[:protocol] = v }
   opts.on("--ssl", "use ssl (not valid with domain-socket)") { options[:ssl] = true }
-  opts.on("--transport=TRANSPORT", String, "transport: buffered, framed, header, http") { |v| options[:transport] = v }
+  opts.on("--transport=TRANSPORT", String, "transport: buffered, framed, header, http, zlib") { |v| options[:transport] = v }
+  opts.on("--zlib", "use zlib (same as --transport=zlib)") { options[:transport] = "zlib" }
   opts.on("--server-type=TYPE", String, "type of server: simple, thread-pool, threaded, nonblocking, thin, puma, falcon") { |v| options[:server_type] = v }
   opts.on("-n", "--workers=N", Integer, "Number of workers (thread-pool/nonblocking)") { |v| options[:workers] = v }
 end
@@ -215,6 +216,8 @@ when "framed"
   Thrift::FramedTransportFactory.new
 when "header"
   Thrift::HeaderTransportFactory.new
+when "zlib"
+  Thrift::ZlibTransportFactory.new
 when "http"
   nil
 else
