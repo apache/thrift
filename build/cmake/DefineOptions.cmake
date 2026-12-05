@@ -117,6 +117,35 @@ find_package(Python3
 CMAKE_DEPENDENT_OPTION(BUILD_PYTHON "Build Python library" ON
                        "BUILD_LIBRARIES;WITH_PYTHON;Python3_Interpreter_FOUND;Python3_Development_FOUND" OFF)
 
+# Ruby
+option(WITH_RUBY "Build Ruby Thrift library" ON)
+find_program(BUNDLER_EXECUTABLE bundle)
+# thrift.gemspec requires Ruby 3.0 or later
+find_program(RUBY_EXECUTABLE ruby)
+if(RUBY_EXECUTABLE)
+    execute_process(COMMAND ${RUBY_EXECUTABLE} -e "print RUBY_VERSION"
+                    OUTPUT_VARIABLE RUBY_VERSION ERROR_QUIET)
+    # rake build_ext compiles the native extension against Ruby's headers,
+    # except on JRuby or with SKIP_BUILD_EXT=1
+    execute_process(COMMAND ${RUBY_EXECUTABLE} -e "exit(RUBY_ENGINE == 'jruby' || ENV['SKIP_BUILD_EXT'] == '1' || File.exist?(File.join(RbConfig::CONFIG['rubyhdrdir'].to_s, 'ruby.h')))"
+                    RESULT_VARIABLE RUBY_HEADERS_RESULT OUTPUT_QUIET ERROR_QUIET)
+    if(RUBY_HEADERS_RESULT EQUAL 0)
+        set(RUBY_HEADERS_FOUND ON)
+    endif()
+endif()
+if(RUBY_VERSION VERSION_GREATER_EQUAL 3.0)
+    set(RUBY_VERSION_SUPPORTED ON)
+endif()
+# rake build_ext always generates Ruby code, so an in-tree compiler needs its
+# Ruby generator (THRIFT_COMPILER_RB, defined later in compiler/cpp)
+if(BUILD_COMPILER AND NOT EXISTS "${THRIFT_COMPILER}" AND DEFINED THRIFT_COMPILER_RB AND NOT THRIFT_COMPILER_RB)
+    set(HAVE_RB_GENERATOR OFF)
+else()
+    set(HAVE_RB_GENERATOR ON)
+endif()
+CMAKE_DEPENDENT_OPTION(BUILD_RUBY "Build Ruby library" ON
+                       "BUILD_LIBRARIES;WITH_RUBY;HAVE_COMPILER;HAVE_RB_GENERATOR;RUBY_VERSION_SUPPORTED;RUBY_HEADERS_FOUND;BUNDLER_EXECUTABLE;NOT WIN32;NOT CYGWIN" OFF)
+
 # Common library options
 # https://cmake.org/cmake/help/latest/variable/BUILD_SHARED_LIBS.html
 # Default is shared libraries on Windows, static libraries elsewhere
@@ -201,6 +230,17 @@ MESSAGE_DEP(Python3_Interpreter_FOUND "Python interpreter missing")
 MESSAGE_DEP(Python3_Development_FOUND "Python libraries missing")
 if(BUILD_PYTHON)
     message(STATUS "    Version:                                  ${Python3_VERSION}")
+endif()
+message(STATUS)
+message(STATUS "  Build Ruby library:                         ${BUILD_RUBY}")
+MESSAGE_DEP(WITH_RUBY "Disabled by WITH_RUBY=OFF")
+MESSAGE_DEP(HAVE_COMPILER "Thrift compiler missing")
+MESSAGE_DEP(HAVE_RB_GENERATOR "Disabled by THRIFT_COMPILER_RB=OFF")
+MESSAGE_DEP(RUBY_VERSION_SUPPORTED "Ruby 3.0 or later missing")
+MESSAGE_DEP(RUBY_HEADERS_FOUND "Ruby development headers missing")
+MESSAGE_DEP(BUNDLER_EXECUTABLE "Bundler missing")
+if(BUILD_RUBY)
+    message(STATUS "    Version:                                  ${RUBY_VERSION}")
 endif()
 if(MSVC)
     message(STATUS "  Using static runtime library:               ${WITH_MT}")
