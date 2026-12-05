@@ -117,6 +117,12 @@ find_package(Python3
 CMAKE_DEPENDENT_OPTION(BUILD_PYTHON "Build Python library" ON
                        "BUILD_LIBRARIES;WITH_PYTHON;Python3_Interpreter_FOUND;Python3_Development_FOUND" OFF)
 
+# Ruby
+option(WITH_RUBY "Build Ruby Thrift library" ON)
+find_program(BUNDLER_EXECUTABLE bundle)
+CMAKE_DEPENDENT_OPTION(BUILD_RUBY "Build Ruby library" ON
+                       "BUILD_LIBRARIES;WITH_RUBY;HAVE_COMPILER;BUNDLER_EXECUTABLE;NOT WIN32;NOT CYGWIN" OFF)
+
 # Common library options
 # https://cmake.org/cmake/help/latest/variable/BUILD_SHARED_LIBS.html
 # Default is shared libraries on Windows, static libraries elsewhere
@@ -202,6 +208,11 @@ MESSAGE_DEP(Python3_Development_FOUND "Python libraries missing")
 if(BUILD_PYTHON)
     message(STATUS "    Version:                                  ${Python3_VERSION}")
 endif()
+message(STATUS)
+message(STATUS "  Build Ruby library:                         ${BUILD_RUBY}")
+MESSAGE_DEP(WITH_RUBY "Disabled by WITH_RUBY=OFF")
+MESSAGE_DEP(HAVE_COMPILER "Thrift compiler missing")
+MESSAGE_DEP(BUNDLER_EXECUTABLE "Bundler missing")
 if(MSVC)
     message(STATUS "  Using static runtime library:               ${WITH_MT}")
 endif(MSVC)
