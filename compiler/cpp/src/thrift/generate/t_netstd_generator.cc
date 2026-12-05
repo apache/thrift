@@ -70,6 +70,15 @@ t_netstd_generator::t_netstd_generator(t_program* program, const map<string, str
         if (iter->first.compare("union") == 0) {
             union_ = true;
         }
+        else if (iter->first == "native_union") {
+            if (iter->second == "typed") {
+                native_union_ = union_representation::typed;
+            } else if (iter->second == "tagged") {
+                native_union_ = union_representation::tagged;
+            } else {
+                throw string("netstd:native_union must be typed or tagged");
+            }
+        }
         else if (iter->first.compare("serial") == 0) {
             serialize_ = true;
             wcf_namespace_ = iter->second; // since there can be only one namespace
@@ -101,6 +110,9 @@ t_netstd_generator::t_netstd_generator(t_program* program, const map<string, str
         }
     }
 
+    if (union_ && native_union_ != union_representation::struct_like) {
+        throw string("netstd: cannot combine union and native_union; use per-union annotations to mix representations");
+    }
     out_dir_base_ = "gen-netstd";
 }
 
@@ -133,8 +145,111 @@ bool t_netstd_generator::is_isolated_enabled() const { return isolated_; }
 
 bool t_netstd_generator::is_union_enabled() const { return union_; }
 
+t_netstd_generator::union_representation t_netstd_generator::union_representation_of(t_struct* tunion) const
+{
+    if (!tunion->is_union()) {
+        return union_representation::struct_like;
+    }
+    auto annotation = tunion->annotations_.find("netstd.native_union");
+    if (annotation != tunion->annotations_.end()) {
+        if (annotation->second.size() == 1) {
+            const string& value = annotation->second.front();
+            if (value == "typed") return union_representation::typed;
+            if (value == "tagged") return union_representation::tagged;
+            if (value == "legacy") return union_representation::legacy;
+            if (value == "struct") return union_representation::struct_like;
+        }
+        throw "netstd.native_union on " + tunion->get_name()
+            + " must occur once and be typed, tagged, legacy or struct";
+    }
+    return native_union_ != union_representation::struct_like ? native_union_
+        : (union_ ? union_representation::legacy : union_representation::struct_like);
+}
+
+bool t_netstd_generator::uses_union_factory(t_type* type) const
+{
+    type = resolve_typedef(type);
+    return type->is_struct()
+        && union_representation_of(static_cast<t_struct*>(type)) != union_representation::struct_like;
+}
+
+bool t_netstd_generator::is_native_union(t_type* type) const
+{
+    type = resolve_typedef(type);
+    if (!type->is_struct()) return false;
+    auto mode = union_representation_of(static_cast<t_struct*>(type));
+    return mode == union_representation::typed || mode == union_representation::tagged;
+}
+
+string t_netstd_generator::native_case_name(t_field* field)
+{
+    return normalize_name(convert_to_pascal_case(field->get_name()));
+}
+
+string t_netstd_generator::native_type_name(t_type* type)
+{
+    type = resolve_typedef(type);
+    if (type->is_base_type()) return base_type_name(static_cast<t_base_type*>(type));
+    if (type->is_list()) return "global::System.Collections.Generic.List<"
+        + native_type_name(static_cast<t_list*>(type)->get_elem_type()) + ">";
+    if (type->is_set()) return "global::System.Collections.Generic.HashSet<"
+        + native_type_name(static_cast<t_set*>(type)->get_elem_type()) + ">";
+    if (type->is_map()) {
+        auto map = static_cast<t_map*>(type);
+        return "global::System.Collections.Generic.Dictionary<" + native_type_name(map->get_key_type())
+            + ", " + native_type_name(map->get_val_type()) + ">";
+    }
+    string ns = type->get_program() ? type->get_program()->get_namespace("netstd") : "";
+    return "global::" + (ns.empty() ? "" : ns + ".") + normalize_name(type->get_name());
+}
+
+void t_netstd_generator::validate_native_union(t_struct* tunion)
+{
+    if (!is_native_union(tunion)) return;
+    if (tunion->get_members().empty()) {
+        throw "netstd native union " + tunion->get_name() + " requires at least one case";
+    }
+    const set<string> reserved = {"Value", "FieldId", "ReadAsync", "WriteAsync", "DeepCopy",
+        "Equals", "GetHashCode", "ToString", "GetType", "ReferenceEquals", "MemberwiseClone", "Finalize"};
+    if (reserved.count(tunion->get_name())) {
+        throw "netstd native union name conflicts with a generated member: " + tunion->get_name();
+    }
+    set<string> names = reserved;
+    names.insert(tunion->get_name());
+    names.insert("Data"); // A wrapper cannot have the same name as its payload property.
+    // These names are used by the shared serialization emitters inside the union scope.
+    for (const char* name : {"TProtocol", "TProtocolUtil", "TProtocolException", "TType",
+            "TStruct", "TField", "TList", "TMap", "TSet", "Task", "CancellationToken"}) {
+        names.insert(name);
+    }
+    map<string, t_field*> types;
+    for (auto field : tunion->get_members()) {
+        if (union_representation_of(tunion) == union_representation::tagged) {
+            string name = native_case_name(field);
+            if (!name.empty() && name[0] == '@') name.erase(0, 1);
+            if (!names.insert(name).second) {
+                throw "netstd native union " + tunion->get_name() + ": case name " + name + " conflicts with another member";
+            }
+        } else {
+            string name = native_type_name(field->get_type());
+            auto previous = types.find(name);
+            if (previous != types.end()) {
+                throw "netstd native union " + tunion->get_name() + ": fields " + previous->second->get_name()
+                    + " and " + field->get_name() + " resolve to the same C# type " + name + "; use tagged representation";
+            }
+            if (resolve_typedef(field->get_type()) == tunion) {
+                throw "netstd native union " + tunion->get_name() + ": a typed case cannot be the union itself; use tagged representation";
+            }
+            types[name] = field;
+        }
+    }
+}
+
 void t_netstd_generator::init_generator()
 {
+    for (auto object : program_->get_objects()) {
+        validate_native_union(object);
+    }
     MKDIR(get_out_dir().c_str());
 
     namespace_name_ = program_->get_namespace("netstd");
@@ -532,6 +647,11 @@ void t_netstd_generator::generate_consts(ostream& out, vector<t_const*> consts)
 
 void t_netstd_generator::print_const_def_value(ostream& out, string name, t_type* type, t_const_value* value)
 {
+    if (uses_union_factory(type)) {
+        string expression = union_const_expression(out, static_cast<t_struct*>(resolve_typedef(type)), value);
+        out << indent() << name << " = " << expression << ";" << '\n';
+        return;
+    }
     if (type->is_struct() || type->is_xception())
     {
         const vector<t_field*>& fields = static_cast<t_struct*>(type)->get_members();
@@ -620,6 +740,17 @@ void t_netstd_generator::print_const_constructor(ostream& out, vector<t_const*> 
 
 bool t_netstd_generator::print_const_value(ostream& out, string name, t_type* type, t_const_value* value, bool in_static, bool defval, bool needtype)
 {
+    if (uses_union_factory(type)) {
+        if (!in_static && !defval) {
+            out << indent() << "public static readonly " << type_name(type) << " " << name << ";" << '\n';
+            return true;
+        }
+        string expression = union_const_expression(out, static_cast<t_struct*>(resolve_typedef(type)), value);
+        out << indent();
+        if (!defval || needtype) out << type_name(type) << " ";
+        out << name << " = " << expression << ";" << '\n';
+        return false;
+    }
     out << indent();
     bool need_static_construction = !in_static;
 
@@ -1154,7 +1285,7 @@ void t_netstd_generator::generate_struct(t_struct* tstruct)
 {
     collect_extensions_types(tstruct);
 
-    if (is_union_enabled() && tstruct->is_union())
+    if (uses_union_factory(tstruct))
     {
         generate_netstd_union(tstruct);
     }
@@ -1876,11 +2007,214 @@ void t_netstd_generator::generate_netstd_union(t_struct* tunion)
     f_union << autogen_comment() << netstd_type_usings() << netstd_thrift_usings() << '\n' << '\n';
 
     pragmas_and_directives(f_union);
-    generate_netstd_union_definition(f_union, tunion);
+    if (is_native_union(tunion)) {
+        generate_native_union_definition(f_union, tunion);
+    } else {
+        generate_netstd_union_definition(f_union, tunion);
+    }
 
     f_union.close();
 
     indent_validate(ic, "generate_netstd_union.");
+}
+
+string t_netstd_generator::union_const_expression(ostream& out, t_struct* tunion, t_const_value* value)
+{
+    const auto& entries = value->get_map();
+    if (entries.size() != 1) {
+        throw "netstd union constant " + tunion->get_name() + " must contain exactly one case";
+    }
+    const auto entry = *entries.begin();
+    for (auto field : tunion->get_members()) {
+        if (field->get_name() != entry.first->get_string()) continue;
+        string expression = render_const_value(out, field->get_name(), resolve_typedef(field->get_type()), entry.second);
+        // Cast literals to the declared type so overload resolution cannot choose another field ID.
+        expression = "(" + native_type_name(field->get_type()) + ")(" + expression + ")";
+        if (union_representation_of(tunion) == union_representation::legacy) {
+            return "new " + native_type_name(tunion) + "." + normalize_name(field->get_name()) + "(" + expression + ")";
+        }
+        if (union_representation_of(tunion) == union_representation::tagged) {
+            expression = "new " + native_type_name(tunion) + "." + native_case_name(field) + "(" + expression + ")";
+        }
+        return "new " + native_type_name(tunion) + "(" + expression + ")";
+    }
+    throw "netstd union constant " + tunion->get_name() + " has unknown case " + entry.first->get_string();
+}
+
+void t_netstd_generator::generate_native_union_definition(ostream& out, t_struct* tunion)
+{
+    native_union_scope_ = true;
+    const string name = normalize_name(tunion->get_name());
+    const bool tagged = union_representation_of(tunion) == union_representation::tagged;
+    const auto& fields = tunion->get_members();
+    start_netstd_namespace(out);
+    generate_netstd_doc(out, tunion);
+    generate_deprecation_attribute(out, tunion->annotations_);
+    out << indent() << "[global::System.Runtime.CompilerServices.Union]" << '\n'
+        << indent() << "public sealed partial class " << name << " : global::Thrift.Protocol.TUnionBase" << '\n';
+    scope_up(out);
+    out << indent() << "public object Value { get; }" << '\n'
+        << indent() << "public short FieldId { get; }" << '\n' << '\n';
+
+    for (auto field : fields) {
+        const string type = native_type_name(field->get_type());
+        const string case_name = native_case_name(field);
+        if (tagged) {
+            generate_netstd_doc(out, field);
+            generate_deprecation_attribute(out, field->annotations_);
+            out << indent() << "public sealed class " << case_name << '\n';
+            scope_up(out);
+            out << indent() << "public " << type << " Data { get; }" << '\n'
+                << indent() << "public " << case_name << "(" << type << " data)" << '\n';
+            scope_up(out);
+            if (type_can_be_null(resolve_typedef(field->get_type()))) {
+                out << indent() << "if (global::System.Object.ReferenceEquals(data, null)) throw new global::System.ArgumentNullException(nameof(data));" << '\n';
+            }
+            out << indent() << "Data = data;" << '\n';
+            scope_down(out);
+            out << indent() << "public override bool Equals(object" << nullable_suffix() << " that)" << '\n';
+            scope_up(out);
+            out << indent() << "var other = that as " << case_name << ";" << '\n'
+                << indent() << "return other != null && global::System.Object.Equals(Data, other.Data);" << '\n';
+            scope_down(out);
+            out << indent() << "public override int GetHashCode() { return Data.GetHashCode(); }" << '\n';
+            scope_down(out);
+            out << '\n';
+        }
+        out << indent() << "public " << name << "(" << (tagged ? case_name : type) << " value)" << '\n';
+        scope_up(out);
+        if (tagged || type_can_be_null(resolve_typedef(field->get_type()))) {
+            out << indent() << "if (global::System.Object.ReferenceEquals(value, null)) throw new global::System.ArgumentNullException(nameof(value));" << '\n';
+        }
+        out << indent() << "Value = value;" << '\n'
+            << indent() << "FieldId = " << field->get_key() << ";" << '\n';
+        scope_down(out);
+        out << '\n';
+    }
+
+    out << indent() << "public override bool Equals(object" << nullable_suffix() << " that)" << '\n';
+    scope_up(out);
+    // The operand is object, so C# tests the container rather than unwrapping union contents.
+    out << indent() << "var other = that as " << name << ";" << '\n'
+        << indent() << "return other != null && FieldId == other.FieldId && global::System.Object.Equals(Value, other.Value);" << '\n';
+    scope_down(out);
+    out << indent() << "public override int GetHashCode()" << '\n';
+    scope_up(out);
+    out << indent() << "return unchecked(((157 * 397) + FieldId) * 397 + Value.GetHashCode());" << '\n';
+    scope_down(out);
+
+    if (!suppress_deepcopy) {
+        out << indent() << "public " << name << " DeepCopy()" << '\n';
+        scope_up(out);
+        out << indent() << "switch (FieldId)" << '\n';
+        scope_up(out);
+        for (auto field : fields) {
+            string source = tagged ? "((" + native_case_name(field) + ")Value).Data"
+                : "((" + native_type_name(field->get_type()) + ")Value)";
+            bool needs_typecast = false;
+            string copy = deep_copy_expression(source, field->get_type(), true, needs_typecast);
+            if (tagged) copy = "new " + native_case_name(field) + "(" + copy + ")";
+            out << indent() << "case " << field->get_key() << ": return new " << name << "(" << copy << ");" << '\n';
+        }
+        out << indent() << "default: throw new global::System.InvalidOperationException(\"Invalid union field ID.\");" << '\n';
+        scope_down(out);
+        scope_down(out);
+    }
+
+    out << indent() << "public async global::System.Threading.Tasks.Task WriteAsync(TProtocol oprot, CancellationToken cancellationToken = default)" << '\n';
+    scope_up(out);
+    out << indent() << "oprot.IncrementRecursionDepth();" << '\n'
+        << indent() << "try" << '\n';
+    scope_up(out);
+    out << indent() << "await oprot.WriteStructBeginAsync(new TStruct(" << make_csharp_string_literal(tunion->get_name())
+        << "), cancellationToken).ConfigureAwait(false);" << '\n'
+        << indent() << "switch (FieldId)" << '\n';
+    scope_up(out);
+    for (auto field : fields) {
+        out << indent() << "case " << field->get_key() << ":" << '\n';
+        scope_up(out);
+        out << indent() << "await oprot.WriteFieldBeginAsync(new TField(" << make_csharp_string_literal(field->get_name())
+            << ", " << type_to_enum(field->get_type()) << ", " << field->get_key() << "), cancellationToken).ConfigureAwait(false);" << '\n';
+        const string source = tagged ? "((" + native_case_name(field) + ")Value).Data"
+            : "((" + native_type_name(field->get_type()) + ")Value)";
+        generate_serialize_field(out, field, source, true, false);
+        out << indent() << "break;" << '\n';
+        scope_down(out);
+    }
+    out << indent() << "default: throw new TProtocolException(TProtocolException.INVALID_DATA, \"Invalid union field ID.\");" << '\n';
+    scope_down(out);
+    out << indent() << "await oprot.WriteFieldEndAsync(cancellationToken).ConfigureAwait(false);" << '\n'
+        << indent() << "await oprot.WriteFieldStopAsync(cancellationToken).ConfigureAwait(false);" << '\n'
+        << indent() << "await oprot.WriteStructEndAsync(cancellationToken).ConfigureAwait(false);" << '\n';
+    scope_down(out);
+    out << indent() << "finally" << '\n';
+    scope_up(out);
+    out << indent() << "oprot.DecrementRecursionDepth();" << '\n';
+    scope_down(out);
+    scope_down(out);
+    generate_native_union_reader(out, tunion);
+    scope_down(out);
+    end_netstd_namespace(out);
+    native_union_scope_ = false;
+}
+
+void t_netstd_generator::generate_native_union_reader(ostream& out, t_struct* tunion)
+{
+    const string name = normalize_name(tunion->get_name());
+    const bool tagged = union_representation_of(tunion) == union_representation::tagged;
+    out << indent() << "public static async global::System.Threading.Tasks.Task<" << name
+        << "> ReadAsync(TProtocol iprot, CancellationToken cancellationToken = default)" << '\n';
+    scope_up(out);
+    out << indent() << "iprot.IncrementRecursionDepth();" << '\n'
+        << indent() << "try" << '\n';
+    scope_up(out);
+    out << indent() << name << nullable_suffix() << " result = null;" << '\n'
+        << indent() << "await iprot.ReadStructBeginAsync(cancellationToken).ConfigureAwait(false);" << '\n'
+        << indent() << "var field = await iprot.ReadFieldBeginAsync(cancellationToken).ConfigureAwait(false);" << '\n'
+        << indent() << "if (field.Type != TType.Stop)" << '\n';
+    scope_up(out);
+    out << indent() << "switch (field.ID)" << '\n';
+    scope_up(out);
+    for (auto field : tunion->get_members()) {
+        out << indent() << "case " << field->get_key() << ":" << '\n';
+        scope_up(out);
+        out << indent() << "if (field.Type == " << type_to_enum(field->get_type()) << ")" << '\n';
+        scope_up(out);
+        out << indent() << native_type_name(field->get_type()) << " value;" << '\n';
+        generate_deserialize_field(out, field, "value", true);
+        out << indent() << "result = new " << name << "(";
+        if (tagged) out << "new " << native_case_name(field) << "(value)";
+        else out << "value";
+        out << ");" << '\n';
+        scope_down(out);
+        out << indent() << "else" << '\n';
+        scope_up(out);
+        out << indent() << "await TProtocolUtil.SkipAsync(iprot, field.Type, cancellationToken).ConfigureAwait(false);" << '\n';
+        scope_down(out);
+        out << indent() << "break;" << '\n';
+        scope_down(out);
+    }
+    out << indent() << "default:" << '\n';
+    indent_up();
+    out << indent() << "await TProtocolUtil.SkipAsync(iprot, field.Type, cancellationToken).ConfigureAwait(false);" << '\n'
+        << indent() << "break;" << '\n';
+    indent_down();
+    scope_down(out);
+    out << indent() << "await iprot.ReadFieldEndAsync(cancellationToken).ConfigureAwait(false);" << '\n'
+        << indent() << "if ((await iprot.ReadFieldBeginAsync(cancellationToken).ConfigureAwait(false)).Type != TType.Stop)" << '\n';
+    scope_up(out);
+    out << indent() << "throw new TProtocolException(TProtocolException.INVALID_DATA, \"Expected exactly one union field.\");" << '\n';
+    scope_down(out);
+    scope_down(out);
+    out << indent() << "await iprot.ReadStructEndAsync(cancellationToken).ConfigureAwait(false);" << '\n'
+        << indent() << "if (result == null) throw new TProtocolException(TProtocolException.INVALID_DATA, \"Expected a recognized union case.\");" << '\n'
+        << indent() << "return result;" << '\n';
+    scope_down(out);
+    out << indent() << "finally" << '\n';
+    scope_up(out);
+    out << indent() << "iprot.DecrementRecursionDepth();" << '\n';
+    scope_down(out);
+    scope_down(out);
 }
 
 void t_netstd_generator::generate_netstd_union_definition(ostream& out, t_struct* tunion)
@@ -3242,7 +3576,7 @@ void t_netstd_generator::generate_deserialize_field(ostream& out, t_field* tfiel
 
 void t_netstd_generator::generate_deserialize_struct(ostream& out, t_struct* tstruct, string prefix)
 {
-    if (is_union_enabled() && tstruct->is_union())
+    if (uses_union_factory(tstruct))
     {
         out << indent() << prefix << " = await " << type_name(tstruct) << ".ReadAsync(iprot, " << CANCELLATION_TOKEN_NAME << ").ConfigureAwait(false);" << '\n';
     }
@@ -3969,6 +4303,7 @@ bool t_netstd_generator::force_member_nullable(t_field* tfield) {
 
 string t_netstd_generator::type_name(t_type* ttype, bool with_namespace)
 {
+    if (native_union_scope_ && with_namespace) return native_type_name(ttype);
     ttype = resolve_typedef(ttype);
 
     if (ttype->is_base_type())
@@ -4082,12 +4417,14 @@ string t_netstd_generator::get_deep_copy_method_call(t_type* ttype, bool is_not_
     {
         return "";  // simple assignment will do
     }
-    else if (is_union_enabled() && ttype->is_struct() && static_cast<t_struct*>(ttype)->is_union())
+    else if (uses_union_factory(ttype))
     {
         needs_typecast = (! ttype->is_container());
         suffix = nullable_suffix();
         if( target_net_version >= 6) {
-            null_check = is_not_null ? "!" : " ?? new "+ttype->get_name() +".___undefined()";
+            null_check = is_not_null ? "!" : (is_native_union(ttype)
+                ? " ?? throw new global::System.InvalidOperationException(\"Missing native union value.\")"
+                : " ?? new " + ttype->get_name() + ".___undefined()");
         }
         return "." + DEEP_COPY_METHOD_NAME + "()" + null_check;
     }
@@ -4116,7 +4453,12 @@ string t_netstd_generator::extensions_class_name(t_program* program)
 // ours, unless the container was left to an included program (see THRIFT-6198).
 string t_netstd_generator::extensions_class_of(t_type* ttype)
 {
-    map<string, t_program*>::const_iterator iter = inherited_extension_owners.find(type_name(ttype));
+    // Extension ownership is collected outside the native union's qualified-type scope.
+    const bool native_scope = native_union_scope_;
+    native_union_scope_ = false;
+    const string key = type_name(ttype);
+    native_union_scope_ = native_scope;
+    map<string, t_program*>::const_iterator iter = inherited_extension_owners.find(key);
     return extensions_class_name((iter != inherited_extension_owners.end()) ? iter->second : program_);
 }
 
@@ -4236,7 +4578,9 @@ string t_netstd_generator::initialize_field(t_field* tfield)
     {
         t_struct* tstruct = static_cast<t_struct*>(ttype);
         if(target_net_version >= 6) {
-            if(tstruct->is_union()) {
+            if (is_native_union(tstruct)) {
+                return " = null";
+            } else if(tstruct->is_union()) {
                 return " = new " + type_name(ttype) + ".___undefined()";
             } else {
                 return " = new()";
@@ -4540,6 +4884,10 @@ THRIFT_REGISTER_GENERATOR(
     "    wcf:             Adds bindings for WCF to generated classes.\n"
     "    serial:          Add serialization support to generated classes.\n"
     "    union:           Use new union typing, which includes a static read function for union types.\n"
+    "    native_union=typed|tagged: Generate C# 15 custom union classes; typed requires distinct C# case types.\n"
+    "                     Override per union with netstd.native_union=typed|tagged|legacy|struct.\n"
+    "                     Native readers reject empty, unknown, mistyped or multiple cases.\n"
+    "                     Consumers provide UnionAttribute on targets older than .NET 11; no polyfills are generated.\n"
     "    pascal:          Generate Pascal Case property names according to Microsoft naming convention.\n"
     "    net10:           Enable features that require net10 and C# 14 or higher.\n"
     "    net11:           Enable features that require net11 and C# 15 or higher.\n"
