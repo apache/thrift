@@ -29,4 +29,4 @@ rustls = ["dep:rustls"]
 
 [dev-dependencies]
 uuid = { version = "1", features = ["v4"] }
-rustls = { version = "0.23.42", default-features = false, features = ["ring", "std", "tls12"] }
+rustls = { version = "0.23.42", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }

@@ -176,7 +176,7 @@ fn bind<A: ToSocketAddrs>(
 }
 
 fn tls_config() -> Arc<ClientConfig> {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let verifier = Arc::new(CrossTestServerVerifier(Arc::clone(&provider)));
 
     // The shared cross-test client certificate is X.509 v1. rustls can send
