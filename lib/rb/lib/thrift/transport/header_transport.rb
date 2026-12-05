@@ -132,6 +132,7 @@ module Thrift
       @max_frame_size = DEFAULT_MAX_FRAME_SIZE
       @max_decompressed_size = DEFAULT_MAX_DECOMPRESSED_SIZE
       @unframed_bytes_read = 0
+      @reset_message_size = transport.respond_to?(:message_boundaries?) && transport.message_boundaries?
     end
 
     def sequence_id=(sequence_id)
@@ -277,6 +278,8 @@ module Thrift
     def reset_protocol
       return unless @read_buffer.nil? || @read_buffer.eof?
 
+      # The next frame starts a new message for the transport underneath too.
+      @transport.reset_message_size if @reset_message_size
       read_frame(0)
     end
 
@@ -289,6 +292,7 @@ module Thrift
       return unless @read_buffer.nil? || @read_buffer.eof?
 
       @unframed_bytes_read = 0
+      @transport.reset_message_size if @reset_message_size
     end
 
     private
