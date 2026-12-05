@@ -329,8 +329,9 @@ describe "HeaderTransport" do
 
       [nil, ""].each do |eof|
         it "raises END_OF_FILE when an unframed read returns #{eof.inspect}" do
-          input = StringIO.new(binary_message)
-          input.define_singleton_method(:read) { |size| super(size) || eof }
+          data = StringIO.new(binary_message)
+          input = Object.new
+          input.define_singleton_method(:read) { |size| data.read(size) || eof }
           transport = Thrift::HeaderTransport.new(Thrift::IOStreamTransport.new(input, StringIO.new))
 
           expect(transport.read(4)).to eq binary_message
