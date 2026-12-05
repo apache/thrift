@@ -129,7 +129,7 @@ public:
   void generate_rb_struct(t_rb_ofstream& out, t_struct* tstruct, bool is_exception);
   void generate_rb_struct_required_validator(t_rb_ofstream& out, t_struct* tstruct);
   void generate_rb_union(t_rb_ofstream& out, t_struct* tstruct, bool is_exception);
-  void generate_rb_union_validator(t_rb_ofstream& out, t_struct* tstruct);
+  void generate_rb_union_validator(t_rb_ofstream& out);
   void generate_rb_function_helpers(t_function* tfunction);
   void generate_rb_simple_constructor(t_rb_ofstream& out, t_struct* tstruct);
   void generate_rb_simple_exception_constructor(t_rb_ofstream& out, t_struct* tstruct);
@@ -640,7 +640,7 @@ void t_rb_generator::generate_rb_union(t_rb_ofstream& out,
 
   generate_field_constants(out, tstruct);
   generate_field_defns(out, tstruct);
-  generate_rb_union_validator(out, tstruct);
+  generate_rb_union_validator(out);
 
   out.indent() << "::Thrift::Union.generate_accessors self" << '\n';
 
@@ -1405,52 +1405,18 @@ void t_rb_generator::generate_rb_struct_required_validator(t_rb_ofstream& out, t
     }
   }
 
-  // if field is an enum, check that its value is valid
-  for (f_iter = fields.begin(); f_iter != fields.end(); ++f_iter) {
-    t_field* field = (*f_iter);
-
-    if (field->get_type()->is_enum()) {
-      out.indent() << "unless @" << field->get_name() << ".nil? || "
-                   << full_type_name(field->get_type()) << "::VALID_VALUES.include?(@"
-                   << field->get_name() << ")" << '\n';
-      out.indent_up();
-      out.indent() << "raise ::Thrift::ProtocolException.new(::Thrift::ProtocolException::INVALID_DATA, "
-                      "\"Invalid value of field " << field->get_name() << "!\")" << '\n';
-      out.indent_down();
-      out.indent() << "end" << '\n';
-    }
-  }
-
   out.indent_down();
   out.indent() << "end" << '\n' << '\n';
 }
 
-void t_rb_generator::generate_rb_union_validator(t_rb_ofstream& out, t_struct* tstruct) {
+void t_rb_generator::generate_rb_union_validator(t_rb_ofstream& out) {
   out.indent() << "def validate" << '\n';
   out.indent_up();
-
-  const vector<t_field*>& fields = tstruct->get_members();
-  vector<t_field*>::const_iterator f_iter;
 
   out.indent()
       << "raise ::Thrift::ProtocolException.new(::Thrift::ProtocolException::INVALID_DATA, "
          "\"Union fields are not set.\") if get_set_field.nil? || get_value.nil?"
       << '\n';
-
-  // if field is an enum, check that its value is valid
-  for (f_iter = fields.begin(); f_iter != fields.end(); ++f_iter) {
-    const t_field* field = (*f_iter);
-
-    if (field->get_type()->is_enum()) {
-      out.indent() << "if get_set_field == :" << field->get_name() << '\n';
-      out.indent() << "  raise "
-                      "::Thrift::ProtocolException.new(::Thrift::ProtocolException::INVALID_DATA, "
-                      "\"Invalid value of field " << field->get_name() << "!\") unless "
-                   << full_type_name(field->get_type()) << "::VALID_VALUES.include?(get_value)"
-                   << '\n';
-      out.indent() << "end" << '\n';
-    }
-  }
 
   out.indent_down();
   out.indent() << "end" << '\n' << '\n';
