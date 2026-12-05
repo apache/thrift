@@ -95,6 +95,7 @@ public:
     }
 
     out_dir_base_ = "gen-rb";
+    escape_['#'] = "\\#";
   }
 
   /**
@@ -451,10 +452,8 @@ t_rb_ofstream& t_rb_generator::render_const_value(t_rb_ofstream& out,
     t_base_type::t_base tbase = ((t_base_type*)type)->get_base();
     switch (tbase) {
     case t_base_type::TYPE_STRING:
-      out << "%q\"" << get_escaped_string(value) << '"';
-      break;
     case t_base_type::TYPE_UUID:
-      out << "%q\"" << get_escaped_string(value) << '"';
+      out << '"' << get_escaped_string(value) << '"';
       break;
     case t_base_type::TYPE_BOOL:
       out << (value->get_integer() > 0 ? "true" : "false");
