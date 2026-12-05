@@ -214,6 +214,14 @@ one in a list, struct or union, now matches an equal one, so repeated NaNs read 
 `Set` or `Hash` become one entry. `==` still compares fields with `==`, under which a
 NaN equals nothing, and the sign and payload bits of a NaN read are not kept.
 
+Generated structs and unions no longer check enum fields against the enum's
+`VALID_VALUES`, so adding a value to an enum no longer breaks older readers. A field
+read with a value its IDL does not define keeps the Integer and writes it back
+unchanged, as enum values in lists, sets and maps already did, and as the C++, Go,
+Rust and C# bindings do. `validate`, `read` and `write` no longer raise
+`Invalid value of field ...!`. To reject values your code does not know, check
+`MyEnum::VALID_VALUES.include?(value)` yourself.
+
 ### 0.25.0
 
 Ruby 2.7 support has been removed because the runtime reached end of life on

@@ -440,6 +440,19 @@ describe "Struct" do
       expect(SpecNamespace::StructWithEnumMap.new(my_map: {SpecNamespace::SomeEnum::ONE => [SpecNamespace::SomeEnum::TWO]}).inspect).to eq("<SpecNamespace::StructWithEnumMap my_map:{ONE (0): [TWO (1)]}>")
     end
 
+    {
+      Thrift::BinaryProtocolFactory => "\x08\x00\x01\x00\x00\x00\x07\x00".b,
+      Thrift::CompactProtocolFactory => "\x15\x0E\x00".b,
+    }.each do |factory, bytes|
+      it "keeps an enum value the IDL does not define when reading and writing with #{factory}" do
+        struct = SpecNamespace::StructWithSomeEnum.new
+        Thrift::Deserializer.new(factory.new).deserialize(struct, bytes)
+
+        expect(struct.some_enum).to eq(7)
+        expect(Thrift::Serializer.new(factory.new).serialize(struct)).to eq(bytes)
+      end
+    end
+
     it "should pretty print binary fields" do
       expect(SpecNamespace::Foo2.new(my_binary: "\001\002\003").inspect).to eq("<SpecNamespace::Foo2 my_binary:010203>")
     end

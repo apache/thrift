@@ -33,4 +33,20 @@ class TestEnumGeneration < Test::Unit::TestCase
       assert_equal(Numberz.const_get(Numberz::VALUE_MAP[value].to_sym), value)
     end
   end
+
+  def test_enum_value_the_idl_does_not_define_passes_through_a_call
+    handler = Class.new do
+      def testEnum(thing)
+        thing
+      end
+    end
+    request = Thrift::MemoryBufferTransport.new
+    response = Thrift::MemoryBufferTransport.new
+    client = ThriftTest::Client.new(Thrift::BinaryProtocol.new(response), Thrift::BinaryProtocol.new(request))
+
+    client.send_testEnum(99)
+    ThriftTest::Processor.new(handler.new).process(Thrift::BinaryProtocol.new(request), Thrift::BinaryProtocol.new(response))
+
+    assert_equal(99, client.recv_testEnum)
+  end
 end
