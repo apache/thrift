@@ -29,10 +29,24 @@ module Thrift
     def initialize(input, output)
       @input = input
       @output = output
+      # IO#read waits for sz bytes or the end of the input, which on a pipe or
+      # socket can be never. readpartial returns what has arrived instead.
+      @partial_reads = input.respond_to?(:readpartial)
     end
 
     def open?; not @input.closed? or not @output.closed? end
-    def read(sz); @input.read(sz) end
+
+    # Returns up to sz bytes, or nil at the end of the input, as IO#read does.
+    def read(sz)
+      return @input.read(sz) unless @partial_reads
+
+      begin
+        @input.readpartial(sz)
+      rescue EOFError
+        nil
+      end
+    end
+
     def write(buf); @output.write(Bytes.force_binary_encoding(buf)) end
 
     def close

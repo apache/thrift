@@ -869,6 +869,36 @@ describe "BaseTransport" do
       expect(@output).to receive(:close)
       @trans.close
     end
+
+    context "over a pipe whose writer stays open" do
+      before(:each) do
+        @reader, @writer = IO.pipe
+        @trans = Thrift::IOStreamTransport.new(@reader, StringIO.new)
+      end
+
+      after(:each) do
+        @reader.close unless @reader.closed?
+        @writer.close unless @writer.closed?
+      end
+
+      it "returns the bytes that have arrived instead of waiting for the requested size" do
+        @writer.write("hello")
+        expect(Timeout.timeout(2) { @trans.read(4096) }).to eq("hello")
+      end
+
+      it "lets a buffered transport read a message shorter than its read size" do
+        @writer.write("hello")
+        buffered = Thrift::BufferedTransport.new(@trans)
+        expect(Timeout.timeout(2) { buffered.read_all(5) }).to eq("hello")
+      end
+
+      it "returns nil once the writer closes, as IO#read does" do
+        @writer.write("ab")
+        @writer.close
+        expect(@trans.read(4096)).to eq("ab")
+        expect(@trans.read(4096)).to be_nil
+      end
+    end
   end
 
   context "input lifetime" do
