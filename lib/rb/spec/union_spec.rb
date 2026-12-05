@@ -275,15 +275,14 @@ describe "Union" do
       expect { other_union.validate }.not_to raise_error
     end
 
-    it "should validate an enum field properly" do
-      union = SpecNamespace::TestUnion.new(:enum_field, 3)
-      expect(union.get_set_field).to eq(:enum_field)
-      expect { union.validate }.to raise_error(Thrift::ProtocolException, "Invalid value of field enum_field!") { |error|
-        expect(error.type).to eq(Thrift::ProtocolException::INVALID_DATA)
-      }
+    it "keeps an enum value the IDL does not define when reading and writing" do
+      bytes = "\x08\x00\x04\x00\x00\x00\x07\x00".b
+      union = SpecNamespace::TestUnion.new
+      Thrift::Deserializer.new.deserialize(union, bytes)
 
-      other_union = SpecNamespace::TestUnion.new(:enum_field, 1)
-      expect { other_union.validate }.not_to raise_error
+      expect(union.get_set_field).to eq(:enum_field)
+      expect(union.get_value).to eq(7)
+      expect(Thrift::Serializer.new.serialize(union)).to eq(bytes)
     end
 
     it "should properly serialize and match structs with a union" do
