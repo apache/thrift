@@ -686,8 +686,12 @@ void t_rb_generator::generate_rb_simple_exception_constructor(t_rb_ofstream& out
 
       out.indent() << "def initialize(message = nil)" << '\n';
       out.indent_up();
-      out.indent() << "super()" << '\n';
-      out.indent() << "self." << name << " = message" << '\n';
+      out.indent() << "if message.is_a?(::Hash)" << '\n';
+      out.indent() << "  super(message)" << '\n';
+      out.indent() << "else" << '\n';
+      out.indent() << "  super()" << '\n';
+      out.indent() << "  self." << name << " = message" << '\n';
+      out.indent() << "end" << '\n';
       out.indent_down();
       out.indent() << "end" << '\n' << '\n';
 

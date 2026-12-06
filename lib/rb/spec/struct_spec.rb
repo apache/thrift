@@ -756,6 +756,28 @@ describe "Struct" do
       e.write(prot)
     end
 
+    it "should support `raise Xception, 'message'` for exception structs with a single string field" do
+      expect { raise SpecNamespace::SingleStringXception, "something happened" }.to raise_error(SpecNamespace::SingleStringXception) do |e|
+        expect(e.why).to eq("something happened")
+        expect(e.message).to eq("something happened")
+      end
+      expect(SpecNamespace::SingleStringXception.new.why).to be_nil
+    end
+
+    it "should support the regular initializer for exception structs with a single string field" do
+      e = SpecNamespace::SingleStringXception.new(why: "something happened")
+      expect(e.why).to eq("something happened")
+      expect(e.message).to eq("something happened")
+      expect(SpecNamespace::SingleStringXception.new({"why" => "something happened"}).why).to eq("something happened")
+      expect { SpecNamespace::SingleStringXception.new(fish: "salmon") }.to raise_error(Exception, "Unknown key given to SpecNamespace::SingleStringXception.new: fish")
+
+      trans = Thrift::MemoryBufferTransport.new
+      e.write(Thrift::BinaryProtocol.new(trans))
+      read = SpecNamespace::SingleStringXception.new
+      read.read(Thrift::BinaryProtocol.new(trans))
+      expect(read.why).to eq("something happened")
+    end
+
     it "should handle UUID fields in structs" do
       struct = SpecNamespace::Foo.new(
         simple: 42,
