@@ -138,4 +138,29 @@ describe "Exception" do
       expect(prot.message).to eq("message")
     end
   end
+
+  {
+    Thrift::ApplicationException => Thrift::ApplicationException::MISSING_RESULT,
+    Thrift::ProtocolException => Thrift::ProtocolException::BAD_VERSION,
+    Thrift::TransportException => Thrift::TransportException::TIMED_OUT,
+  }.each do |klass, type|
+    describe klass do
+      it "should treat a lone string argument as the message" do
+        expect { raise klass, "some message" }.to raise_error(klass) do |e|
+          expect(e.type).to eq(klass::UNKNOWN)
+          expect(e.message).to eq("some message")
+        end
+      end
+
+      it "should keep the type and message arguments in order" do
+        e = klass.new(type, "some message")
+        expect(e.type).to eq(type)
+        expect(e.message).to eq("some message")
+
+        e = klass.new(type)
+        expect(e.type).to eq(type)
+        expect(e.message).to be_nil
+      end
+    end
+  end
 end

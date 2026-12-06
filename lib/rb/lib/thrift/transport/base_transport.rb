@@ -32,6 +32,8 @@ module Thrift
     attr_reader :type
 
     def initialize(type = UNKNOWN, message = nil)
+      # `raise SomeException, "message"` passes the message as the only argument
+      type, message = UNKNOWN, type if message.nil? && type.is_a?(String)
       super(message)
       @type = type
     end
