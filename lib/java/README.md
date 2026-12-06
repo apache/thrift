@@ -302,6 +302,17 @@ http://gradle.org/
 `java.lang.Double.equals()`, the generated `hashCode()` and `compareTo()` already do:
 a NaN field now equals a NaN field, and `0.0` and `-0.0` no longer compare equal.
 Regenerate your code to get the new `equals()`.
+- Generated `validate()` rejects a field declared `required` whose type is a
+union (typedef'd unions included) when the union has no member set, and
+generated `read()` ends with `validate()`. With the standard scheme
+(`TBinaryProtocol`, `TCompactProtocol`, `TJSONProtocol`), a reader whose IDL
+does not know the union member sent by a newer writer skips it, so `read()` now
+throws `TProtocolException` for that struct where it was accepted before
+([THRIFT-735](https://issues.apache.org/jira/browse/THRIFT-735)). Optional
+fields are unchanged: if old readers must accept unknown members, make the
+field optional in the reader's IDL, then regenerate and redeploy the reader;
+changing only the writer's IDL is not enough. `TTupleProtocol` is unaffected:
+it already rejected an unknown union member, required or optional.
 
 ## 0.24.0
 
