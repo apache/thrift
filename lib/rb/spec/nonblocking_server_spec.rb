@@ -774,6 +774,25 @@ describe "NonblockingServer" do
       2.times { @release << true }
     end
 
+    it "closes a connection it accepts while shutdown waits for a running request" do
+      busy = connect
+      busy.write(frame("hold"))
+      Timeout.timeout(2) { @held.pop }
+
+      @server.shutdown(0, false) # waits for the held request
+      # Set once the IO thread has taken the shutdown signal and stopped
+      # reading its signals.
+      Timeout.timeout(2) { sleep 0.01 until io_manager.instance_variable_get(:@shutdown_timeout) }
+      late = connect
+      signals = io_manager.instance_variable_get(:@signal_queue)
+      Timeout.timeout(2) { sleep 0.01 while signals.empty? } # accepted
+      @release << true
+
+      expect(Timeout.timeout(2) { busy.read(8) }).to eq(frame("pong"))
+      Timeout.timeout(2) { @server_thread.join }
+      expect(Timeout.timeout(1) { late.read }).to eq("")
+    end
+
     context "when the IO thread fails" do
       let(:server_transport_class) do
         Class.new(Thrift::ServerSocket) do

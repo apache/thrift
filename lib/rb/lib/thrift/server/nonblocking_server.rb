@@ -373,6 +373,14 @@ module Thrift
       end
 
       def close_connections
+        # Connections accepted after the IO thread stopped reading its signals,
+        # such as while shutdown waits for the running requests.
+        loop do
+          signal, obj = @signal_queue.pop(true)
+          @connections << obj if signal == :connection
+        rescue ThreadError # the queue is empty
+          break
+        end
         # A killed worker can still report its frame while this runs.
         @frames_lock.synchronize do
           [*@connections, *@ended_connections.keys].each do |fd|
