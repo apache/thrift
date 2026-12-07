@@ -163,6 +163,8 @@ whatever the status of the response, with a `Thrift::TTransportException` of typ
 
 `$client->setMaxResponseSize(64 * 1024 * 1024);`
 
+Pass `0` or `undef` to `setMaxResponseSize()` to accept a response of any size.
+
 # Deprecations
 
 ## 0.11.0

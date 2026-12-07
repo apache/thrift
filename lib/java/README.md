@@ -302,6 +302,16 @@ http://gradle.org/
 `java.lang.Double.equals()`, the generated `hashCode()` and `compareTo()` already do:
 a NaN field now equals a NaN field, and `0.0` and `-0.0` no longer compare equal.
 Regenerate your code to get the new `equals()`.
+- `THttpClient` refuses an HTTP response larger than the maximum message size of its
+`TConfiguration` at `flush()`, with a `TTransportException` of type `MESSAGE_SIZE_LIMIT`, and
+drops the connection of the refused response. The no-argument constructor of
+`THttpClientResponseHandler` now applies `TConfiguration.DEFAULT_MAX_MESSAGE_SIZE` (100 MiB).
+- With an `HttpClient` whose default request configuration enables content compression, as the
+clients built by `HttpClients` do, `THttpClient` disables it for its requests, asks for `gzip`,
+`x-gzip` and `deflate` content and decodes it itself, so that the maximum message size also limits
+the encoded content. A client built with `disableContentCompression()` now asks for compressed
+content too; set `setContentCompressionEnabled(false)` in its default `RequestConfig` instead. With
+an `Accept-Encoding` custom header, the client decodes the content with its own decoders, as before.
 
 ## 0.24.0
 

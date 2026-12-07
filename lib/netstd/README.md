@@ -199,6 +199,9 @@ above. When this limit elapses, the request fails with a `TTransportException` o
 timeouts, and not as a cancellation by the caller. The message text of such an exception differs between .NET and
 .NET Framework.
 
+This limit also covers reading the response. Where the handler decompresses the response (the one `THttpTransport`
+creates does, for gzip and deflate), `MaxMessageSize` counts the decompressed bytes, not the bytes received.
+
 ## Lifetime and ownership
 
 - The high-level methods create a context, use it for exactly one call and dispose it on success, failure and
