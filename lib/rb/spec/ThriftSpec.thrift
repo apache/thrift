@@ -129,6 +129,10 @@ exception Xception {
   2: i32 code = 1
 }
 
+exception SingleStringXception {
+  1: string why
+}
+
 service NonblockingService {
   Hello greeting(1:bool english)
   bool block()
