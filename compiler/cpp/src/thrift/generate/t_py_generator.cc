@@ -1028,6 +1028,29 @@ void t_py_generator::generate_py_struct_definition(ostream& out,
 
     indent_up();
 
+    // An immutable struct sets its fields through the base class. Look that method up once, under
+    // a name that no argument of __init__ shadows.
+    string setattr_local;
+    if (is_immutable(tstruct)) {
+      std::set<string> arguments;
+      bool sets_through_base = gen_newstyle_ || gen_dynamic_;
+      for (m_iter = members.begin(); m_iter != members.end(); ++m_iter) {
+        t_type* type = (*m_iter)->get_type();
+        arguments.insert(maybe_escape_identifier((*m_iter)->get_name()));
+        if (gen_enum_ && (is_flags(type) || type->is_enum())) {
+          sets_through_base = true;
+        }
+      }
+      if (sets_through_base) {
+        setattr_local = "_setattr";
+        while (arguments.count(setattr_local) != 0) {
+          setattr_local += "_";
+        }
+        indent(out) << setattr_local << " = super(" << maybe_escape_identifier(tstruct->get_name())
+                    << ", self).__setattr__" << '\n';
+      }
+    }
+
     for (m_iter = members.begin(); m_iter != members.end(); ++m_iter) {
       // Initialize fields
       t_type* type = (*m_iter)->get_type();
@@ -1044,18 +1067,17 @@ void t_py_generator::generate_py_struct_definition(ostream& out,
       if (is_immutable(tstruct)) {
         if (gen_enum_ && is_flags(type)) {
           string field_name = maybe_escape_identifier((*m_iter)->get_name());
-          indent(out) << "super(" << maybe_escape_identifier(tstruct->get_name()) << ", self).__setattr__('"
-                      << (*m_iter)->get_name() << "', " << field_name
+          indent(out) << setattr_local << "('" << (*m_iter)->get_name() << "', " << field_name
                       << " if hasattr(" << field_name << ", 'value') or " << field_name << " is None else "
                       << type_name(true_type) << "(" << field_name << "))" << '\n';
         } else if (gen_enum_ && type->is_enum()) {
-          indent(out) << "super(" << maybe_escape_identifier(tstruct->get_name()) << ", self).__setattr__('"
-                      << (*m_iter)->get_name() << "', " << maybe_escape_identifier((*m_iter)->get_name())
+          indent(out) << setattr_local << "('" << (*m_iter)->get_name() << "', "
+                      << maybe_escape_identifier((*m_iter)->get_name())
                       << " if hasattr(" << maybe_escape_identifier((*m_iter)->get_name()) << ", 'value') else "
                       << type_name(type) << ".__members__.get(" << maybe_escape_identifier((*m_iter)->get_name()) << "))" << '\n';
         } else if (gen_newstyle_ || gen_dynamic_) {
-          indent(out) << "super(" << maybe_escape_identifier(tstruct->get_name()) << ", self).__setattr__('"
-                      << (*m_iter)->get_name() << "', " << maybe_escape_identifier((*m_iter)->get_name()) << ")" << '\n';
+          indent(out) << setattr_local << "('" << (*m_iter)->get_name() << "', "
+                      << maybe_escape_identifier((*m_iter)->get_name()) << ")" << '\n';
         } else {
           indent(out) << "self.__dict__['" << (*m_iter)->get_name()
                       << "'] = " << maybe_escape_identifier((*m_iter)->get_name()) << '\n';
