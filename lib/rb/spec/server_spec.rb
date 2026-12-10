@@ -691,6 +691,53 @@ describe "Server" do
         expect(relayed).to be_empty
         expect(@log.string).to be_empty
       end
+
+      it "returns from serve once the server transport is closed and the running call has finished" do
+        entered = Queue.new
+        release = Queue.new
+        handler = Object.new
+        handler.define_singleton_method(:voidMethod) do
+          entered << nil
+          release.pop
+        end
+        processor = Thrift::MultiplexedProcessor.new
+        processor.register_processor("Srv", Thrift::Test::Srv::Processor.new(handler))
+        # One worker serves the call while the other waits in accept.
+        server = described_class.new(processor, @server_transport, nil, @protocol_factory, 2, logger: Logger.new(@log))
+        server_thread = in_server_threads { Thread.new { server.serve } }
+        port = Timeout.timeout(2) { @ready.pop }
+        client_thread = Thread.new { call_void_method(port) }
+        Timeout.timeout(2) { entered.pop }
+
+        @server_transport.close
+
+        # serve waits for the worker that is still serving the call.
+        expect(server_thread.join(0.3)).to be_nil
+        release << nil
+        expect(client_thread.join(2)).not_to be_nil
+        expect(server_thread.join(2)).not_to be_nil
+        expect(server_thread.value).to be_nil
+        expect(@log.string).to be_empty
+      end
+
+      it "returns from rescuable_serve once the server transport is closed" do
+        returned = Queue.new
+        in_server_threads do
+          Thread.new do
+            returned << @pool_server.rescuable_serve
+          rescue StandardError => e
+            returned << e
+          end
+        end
+        Timeout.timeout(2) { @ready.pop }
+
+        @server_transport.close
+
+        expect(Timeout.timeout(2) { returned.pop }).to be_nil
+        # The background serve thread and its workers have ended too.
+        Timeout.timeout(2) { sleep(0.01) until @threads.list.empty? }
+        expect(@log.string).to be_empty
+      end
     end
   end
 
@@ -1191,13 +1238,20 @@ describe "Server" do
       end
     end
 
-    [:simple, :threaded, :thread_pool].each do |kind|
+    [:simple, :threaded].each do |kind|
       it "ends a #{kind} server when the transport is closed during a pause" do
         error, _served, _pauses = run_script(kind, [Errno::EMFILE], &:close)
 
         expect(error).to be_a(IOError)
         expect(@processor).not_to have_received(:process)
       end
+    end
+
+    it "ends a thread_pool server without an error when the transport is closed during a pause" do
+      error, _served, _pauses = run_script(:thread_pool, [Errno::EMFILE], &:close)
+
+      expect(error).to be_nil
+      expect(@processor).not_to have_received(:process)
     end
 
     [Errno::ECONNRESET, Errno::EMFILE].each do |error_class|

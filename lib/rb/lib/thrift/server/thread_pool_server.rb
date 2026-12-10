@@ -33,7 +33,8 @@ module Thrift
     ## must be caught. 'retry' can be used to continue. (threads will
     ## continue to run while the exception is being handled.) errors from
     ## closing a client connection are logged instead, and a client that
-    ## goes away before it is accepted is skipped, as under serve.
+    ## goes away before it is accepted is skipped, as under serve. returns
+    ## nil once serve returns after the server transport is closed.
     def rescuable_serve
       unless @running
         # Set before the server starts, so that its workers relay their exceptions.
@@ -41,9 +42,15 @@ module Thrift
         Thread.new do
           Thread.current.name = "thrift.server"
           serve
+          # Tells the caller that serve has returned.
+          @exception_q.push(nil)
         end
       end
-      raise @exception_q.pop
+      error = @exception_q.pop
+      raise error if error
+
+      @running = false
+      nil
     end
 
     ## an error while serving one client is logged and closes only that
@@ -53,13 +60,18 @@ module Thrift
     ## an error from closing a client connection is logged in both modes and
     ## does not end the worker. a client that resets the connection or fails
     ## the TLS handshake before it is accepted is skipped in both modes.
+    ## once the server transport is closed, no worker is started in place
+    ## of one that ends, and serve returns after the running workers end.
     def serve
       @server_transport.listen
       next_worker_id = 0
+      accepting = true
 
       begin
         loop do
           @thread_q.push(:token)
+          break unless accepting
+
           Thread.new(next_worker_id) do |worker_id|
             Thread.current.name = "thrift.pool.#{worker_id}"
             accept_clients do |client|
@@ -89,8 +101,11 @@ module Thrift
               end
             end
           rescue => e
-            # Only rescuable_serve reads the queue; under serve it would only grow.
-            if @running
+            if e.is_a?(IOError) && @server_transport.closed?
+              # accept raises IOError once the server transport is closed.
+              accepting = false
+            elsif @running
+              # Only rescuable_serve reads the queue; under serve it would only grow.
               @exception_q.push(e)
             else
               @logger.error("Error in thread pool worker: #{e.inspect}")
@@ -100,6 +115,11 @@ module Thrift
           end
           next_worker_id += 1
         end
+        # This loop holds one token; each running worker gives its token
+        # back as it ends. Once all are back, no worker is left.
+        (@thread_q.max - 1).times { @thread_q.push(:token) }
+        @thread_q.clear
+        nil
       ensure
         @server_transport.close
       end
