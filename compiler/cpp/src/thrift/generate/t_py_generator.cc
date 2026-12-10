@@ -273,7 +273,7 @@ public:
                             std::vector<std::string>* pre = nullptr,
                             std::vector<std::string>* post = nullptr);
   std::string type_to_enum(t_type* ttype);
-  std::string type_to_spec_args(t_type* ttype);
+  std::string type_to_spec_args(t_type* ttype, bool element = false);
   std::string type_to_py_type(t_type* type);
   std::string member_hint(t_type* type, t_field::e_req req);
   std::string arg_hint(t_type* type);
@@ -3162,7 +3162,7 @@ string t_py_generator::type_to_enum(t_type* type) {
 }
 
 /** See the comment inside generate_py_struct_definition for what this is. */
-string t_py_generator::type_to_spec_args(t_type* ttype) {
+string t_py_generator::type_to_spec_args(t_type* ttype, bool element) {
   while (ttype->is_typedef()) {
     ttype = ((t_typedef*)ttype)->get_type();
   }
@@ -3172,25 +3172,29 @@ string t_py_generator::type_to_spec_args(t_type* ttype) {
   } else if (gen_utf8strings_ && ttype->is_base_type()
              && reinterpret_cast<t_base_type*>(ttype)->is_string()) {
     return "'UTF8'";
+  } else if (ttype->is_enum() && gen_enum_ && element) {
+    // Lets the C extension and py:dynamic convert container elements as the generated read()
+    // does. Fields outside containers are converted by __init__ or __setattr__.
+    return type_name(ttype);
   } else if (ttype->is_base_type() || ttype->is_enum()) {
     return  "None";
   } else if (ttype->is_struct() || ttype->is_xception()) {
     return "[" + maybe_escape_identifier(type_name(ttype)) + ", None]";
   } else if (ttype->is_map()) {
     return "(" + type_to_enum(((t_map*)ttype)->get_key_type()) + ", "
-           + type_to_spec_args(((t_map*)ttype)->get_key_type()) + ", "
+           + type_to_spec_args(((t_map*)ttype)->get_key_type(), true) + ", "
            + type_to_enum(((t_map*)ttype)->get_val_type()) + ", "
-           + type_to_spec_args(((t_map*)ttype)->get_val_type()) + ", "
+           + type_to_spec_args(((t_map*)ttype)->get_val_type(), true) + ", "
            + (is_immutable(ttype) ? "True" : "False") + ")";
 
   } else if (ttype->is_set()) {
     return "(" + type_to_enum(((t_set*)ttype)->get_elem_type()) + ", "
-           + type_to_spec_args(((t_set*)ttype)->get_elem_type()) + ", "
+           + type_to_spec_args(((t_set*)ttype)->get_elem_type(), true) + ", "
            + (is_immutable(ttype) ? "True" : "False") + ")";
 
   } else if (ttype->is_list()) {
     return "(" + type_to_enum(((t_list*)ttype)->get_elem_type()) + ", "
-           + type_to_spec_args(((t_list*)ttype)->get_elem_type()) + ", "
+           + type_to_spec_args(((t_list*)ttype)->get_elem_type(), true) + ", "
            + (is_immutable(ttype) ? "True" : "False") + ")";
   }
 
