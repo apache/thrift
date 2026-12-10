@@ -577,9 +577,6 @@ string t_py_generator::py_imports() {
       break;
     }
   }
-  if (gen_utf8strings_) {
-    ss << '\n' << "import sys";
-  }
   return ss.str();
 }
 
@@ -1923,10 +1920,7 @@ void t_py_generator::generate_service_remote(t_service* tservice) {
     py_autogen_comment() << '\n' <<
     "import sys" << '\n' <<
     "import pprint" << '\n' <<
-    "if sys.version_info[0] > 2:" << '\n' <<
-    indent_str() << "from urllib.parse import urlparse" << '\n' <<
-    "else:" << '\n' <<
-    indent_str() << "from urlparse import urlparse" << '\n' <<
+    "from urllib.parse import urlparse" << '\n' <<
     "from thrift.transport import TTransport, TSocket, TSSLSocket, THttpClient" << '\n' <<
     "from thrift.protocol.TBinaryProtocol import TBinaryProtocol" << '\n' << '\n';
 
@@ -2525,10 +2519,8 @@ void t_py_generator::generate_deserialize_field(ostream& out,
       case t_base_type::TYPE_STRING:
         if (type->is_binary()) {
           out << "readBinary()";
-        } else if(!gen_utf8strings_) {
-          out << "readString()";
         } else {
-          out << "readString().decode('utf-8', errors='replace') if sys.version_info[0] == 2 else iprot.readString()";
+          out << "readString()";
         }
         break;
       case t_base_type::TYPE_BOOL:
@@ -2720,10 +2712,8 @@ void t_py_generator::generate_serialize_field(ostream& out, t_field* tfield, str
       case t_base_type::TYPE_STRING:
         if (type->is_binary()) {
           out << "writeBinary(" << name << ")";
-        } else if (!gen_utf8strings_) {
-          out << "writeString(" << name << ")";
         } else {
-          out << "writeString(" << name << ".encode('utf-8') if sys.version_info[0] == 2 else " << name << ")";
+          out << "writeString(" << name << ")";
         }
         break;
       case t_base_type::TYPE_BOOL:
