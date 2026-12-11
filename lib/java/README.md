@@ -302,6 +302,31 @@ http://gradle.org/
 `java.lang.Double.equals()`, the generated `hashCode()` and `compareTo()` already do:
 a NaN field now equals a NaN field, and `0.0` and `-0.0` no longer compare equal.
 Regenerate your code to get the new `equals()`.
+- Generated `validate()` rejects a field declared `required` whose type is a
+union (typedef'd unions included) when the union has no member set
+([THRIFT-735](https://issues.apache.org/jira/browse/THRIFT-735)). With the
+standard scheme (`TBinaryProtocol`, `TCompactProtocol`, `TJSONProtocol`),
+generated `read()` ends with `validate()`, and a union stays unset when the
+reader cannot decode the member that arrives: a member id the reader's IDL does
+not know, as sent by a newer writer; a known member holding an enum value the
+reader's enum lacks; or a known member id arriving with a different wire type.
+`read()` now throws `TProtocolException` for such a struct where it was
+accepted before. This includes service arguments: when a union argument
+declared `required` cannot be decoded, the handler is not called, and a
+two-way call is answered with a `TApplicationException` of type
+`PROTOCOL_ERROR`. A union argument or result with default requiredness is not
+checked itself, but a struct argument or result is checked like any other
+struct, including its required union fields. The check is
+in generated code, so it takes effect when the reader's code is regenerated,
+not when only the runtime library is upgraded.
+- If old standard-scheme readers must accept such messages, make the field
+optional in the reader's IDL, then regenerate and redeploy the reader; changing
+only the writer's IDL is not enough. The struct then still holds the unset
+union, and writing it again throws `TProtocolException` unless the application
+unsets the field or sets a member the reader knows. `TTupleProtocol` readers
+do not call `validate()` and already rejected an unknown union member, required
+or optional, so they are unaffected; there, changing a field's requiredness
+also changes the wire format.
 
 ## 0.24.0
 
