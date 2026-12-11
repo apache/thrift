@@ -50,6 +50,7 @@ extern PyObject* INTERN_STRING(cstringio_buf);
 extern PyObject* INTERN_STRING(cstringio_refill);
 extern PyObject* INTERN_STRING(UUID);
 extern PyObject* INTERN_STRING(bytes);
+extern PyObject* INTERN_STRING(_value2member_map_);
 }
 
 namespace apache {
