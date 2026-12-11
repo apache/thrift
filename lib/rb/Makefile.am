@@ -56,6 +56,7 @@ distdir:
 
 EXTRA_DIST = \
 	.rubocop.yml \
+	CMakeLists.txt \
 	coding_standards.md \
 	Rakefile \
 	Gemfile \
