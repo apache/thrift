@@ -23,3 +23,7 @@ include "BaseService.thrift"
 service ExtendedService extends BaseService.BaseService {
   void ping()
 }
+
+service ExtendedLowercaseService extends BaseService.lowercaseBaseService {
+  void pong()
+}

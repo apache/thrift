@@ -1269,7 +1269,7 @@ string t_rb_generator::type_name(const t_type* ttype) {
   string prefix = "";
 
   string name = ttype->get_name();
-  if (ttype->is_struct() || ttype->is_xception() || ttype->is_enum()) {
+  if (ttype->is_struct() || ttype->is_xception() || ttype->is_enum() || ttype->is_service()) {
     name = capitalize(ttype->get_name());
   }
 

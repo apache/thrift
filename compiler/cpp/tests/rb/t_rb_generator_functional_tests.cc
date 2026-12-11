@@ -239,3 +239,43 @@ TEST_CASE("t_rb_generator formats multiline Ruby literals, calls, and field meta
 
     std::remove(thrift_path.c_str());
 }
+
+TEST_CASE("t_rb_generator capitalizes a lowercase parent service in Client and Processor superclasses",
+          "[functional]")
+{
+    const string thrift_path = "test_lowercase_extends.thrift";
+    const string thrift_source =
+        "namespace rb Shop.Base\n"
+        "service baseService {\n"
+        "  void ping()\n"
+        "}\n"
+        "service Catalog extends baseService {\n"
+        "  void browse()\n"
+        "}\n";
+
+    {
+        std::ofstream thrift_file(thrift_path, std::ios::binary);
+        REQUIRE(thrift_file.is_open());
+        thrift_file << thrift_source;
+    }
+
+    map<string, string> parsed_options;
+    std::unique_ptr<t_program> program(new t_program(thrift_path, "test_lowercase_extends"));
+    parse_thrift_for_test(program.get());
+
+    std::unique_ptr<t_generator> gen(
+        t_generator_registry::get_generator(program.get(), "rb", parsed_options, ""));
+    REQUIRE(gen != nullptr);
+    REQUIRE_NOTHROW(gen->generate_program());
+
+    const string base = read_file("gen-rb/base_service.rb");
+    REQUIRE(base.find("module BaseService\n") != string::npos);
+
+    const string catalog = read_file("gen-rb/catalog.rb");
+    REQUIRE(catalog.find("require \"base_service\"\n") != string::npos);
+    REQUIRE(catalog.find("class Client < ::Shop::Base::BaseService::Client\n") != string::npos);
+    REQUIRE(catalog.find("class Processor < ::Shop::Base::BaseService::Processor\n")
+            != string::npos);
+
+    std::remove(thrift_path.c_str());
+}
