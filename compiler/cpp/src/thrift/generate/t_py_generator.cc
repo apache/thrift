@@ -298,6 +298,26 @@ public:
     return package_dir + real_module;
   }
 
+  /**
+   * The Python modules of the programs this program includes, directly or through other includes:
+   * a typedef can name a type of any of them.
+   */
+  std::vector<std::string> included_modules() {
+    std::vector<std::string> modules;
+    std::set<std::string> seen;
+    std::vector<t_program*> programs = program_->get_includes();
+    for (size_t i = 0; i < programs.size(); ++i) {
+      t_program* program = programs[i];
+      std::string module = get_real_py_module(program, gen_twisted_, package_prefix_);
+      if (seen.insert(module).second) {
+        modules.push_back(module);
+      }
+      const std::vector<t_program*>& more = program->get_includes();
+      programs.insert(programs.end(), more.begin(), more.end());
+    }
+    return modules;
+  }
+
   string flags_base_alias() {
     std::set<string> names;
     for (auto type : program_->get_enums()) {
@@ -309,8 +329,7 @@ public:
     for (auto constant : program_->get_consts()) {
       names.insert(maybe_escape_identifier(constant->get_name()));
     }
-    for (auto include : program_->get_includes()) {
-      string module = get_real_py_module(include, gen_twisted_, package_prefix_);
+    for (const auto& module : included_modules()) {
       names.insert(module.substr(0, module.find('.')));
     }
     string alias = "_thrift_Flag";
@@ -528,10 +547,9 @@ void t_py_generator::init_generator() {
  * Renders all the imports necessary for including another Thrift program
  */
 string t_py_generator::render_includes() {
-  const vector<t_program*>& includes = program_->get_includes();
   string result = "";
-  for (auto include : includes) {
-    result += "import " + get_real_py_module(include, gen_twisted_, package_prefix_) + ".ttypes\n";
+  for (const auto& module : included_modules()) {
+    result += "import " + module + ".ttypes\n";
   }
   return result;
 }
