@@ -25,3 +25,7 @@ struct Hello {
 service BaseService {
   Hello greeting(1:bool english)
 }
+
+service lowercaseBaseService {
+  Hello lowercaseGreeting()
+}

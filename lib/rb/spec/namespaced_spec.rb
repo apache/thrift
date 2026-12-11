@@ -66,4 +66,12 @@ describe "namespaced generation" do
   it "extended a service" do
     require "extended/extended_service"
   end
+
+  it "extended a service whose name starts with a lowercase letter" do
+    require "extended/extended_lowercase_service"
+
+    expect(Extended::ExtendedLowercaseService::Client.superclass).to eq(Base::LowercaseBaseService::Client)
+    expect(Extended::ExtendedLowercaseService::Processor.superclass).to eq(Base::LowercaseBaseService::Processor)
+    expect(Extended::ExtendedLowercaseService::Client.instance_method(:lowercaseGreeting).owner).to eq(Base::LowercaseBaseService::Client)
+  end
 end
