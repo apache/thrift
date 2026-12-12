@@ -48,10 +48,34 @@ module Thrift
       else
         @logger = logger
       end
+      # A closed queue hands out its one token once, then returns nil. Unlike
+      # locking a mutex, taking the token is safe even in a signal trap.
+      @shutdown_token = (Queue.new << true).close
+      @connections = {}
+      @lock = Mutex.new
+      @drained = ConditionVariable.new
     end
 
     def serve
       raise NotImplementedError
+    end
+
+    # Stops the server and makes serve return. The server stops accepting
+    # clients, closes the connections that wait for a request, and waits up
+    # to +timeout+ seconds, or with 0 for as long as it takes, for the running
+    # calls to reply. Then it cuts off the calls still running.
+    #
+    # With +block+ false, stops in a new thread and returns that thread.
+    # Signal traps and NonblockingServer handlers must pass false and must
+    # not join that thread. Calls after the first do nothing.
+    def shutdown(timeout = 0, block = true)
+      return unless @shutdown_token.pop
+      return stop(timeout) if block
+
+      Thread.new do
+        Thread.current.name = "thrift.shutdown"
+        stop(timeout)
+      end
     end
 
     def to_s
@@ -60,16 +84,101 @@ module Thrift
 
     private
 
+    def stopping?
+      @shutdown_token.empty?
+    end
+
+    def listen
+      @lock.synchronize do
+        return false if stopping?
+
+        @serve_thread = Thread.current
+        @server_transport.listen
+        yield if block_given?
+        true
+      end
+    end
+
+    def stop(timeout)
+      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout if timeout > 0
+      @lock.synchronize do
+        @server_transport.close
+        # Wake idle readers without preventing a running call from replying.
+        @connections.each_key { |client| shutdown_socket(client, :RD) }
+        # The handler calling shutdown can only finish after we return.
+        own = @connections.value?(Thread.current) ? 1 : 0
+        while @connections.size > own
+          remaining = deadline && (deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC))
+          break if remaining && remaining <= 0
+
+          @drained.wait(@lock, remaining)
+        end
+        @connections.each do |client, thread|
+          next if thread == Thread.current
+
+          shutdown_socket(client, :RDWR)
+          thread&.kill unless thread == @serve_thread
+        end
+      end
+      nil
+    end
+
+    def process_client(client, prot)
+      @lock.synchronize do
+        return if stopping?
+
+        @connections[client] = Thread.current
+      end
+      loop do
+        break if stopping?
+
+        @processor.process(prot, prot)
+      end
+    rescue Thrift::TransportException, Thrift::ProtocolException
+      # The client hung up or sent an invalid message.
+    end
+
+    def close_client(client, trans)
+      trans.close
+    rescue Thrift::TransportException => e
+      # Closing can fail to flush a reply to a client that has gone away.
+      @logger.debug("Error while closing a client connection: #{e.inspect}")
+    rescue => e
+      @logger.error("Error while closing a client connection: #{e.inspect}")
+    ensure
+      # A timeout racing the final close must not leave serve waiting forever.
+      Thread.handle_interrupt(Object => :never) do
+        @lock.synchronize do
+          @connections.delete(client)
+          @drained.broadcast if stopping? && @connections.size <= 1
+        end
+      end
+    end
+
+    # Closes the server transport, which shutdown may be closing as well.
+    def close_server_transport
+      @lock.synchronize { @server_transport.close }
+    end
+
+    def shutdown_socket(client, how)
+      client.to_io.shutdown(how)
+    rescue IOError, SystemCallError
+      # The connection is already closed.
+    end
+
     # Yields each client accepted from the server transport, for as long as
     # wait_for_client returns true. Skips a connection that fails while it is
     # accepted. While descriptors or memory run out, accepts again after a
     # pause that starts at 5 ms and doubles up to 1 s, and logs the first
-    # failure of each such run. Raises IOError once the transport is closed.
+    # failure of each such run. Raises IOError once the transport is closed,
+    # unless shutdown closed it.
     def accept_clients
       pause = 0
       while wait_for_client
         begin
           client = @server_transport.accept
+          # A transport closed during a retry pause can return nil.
+          raise IOError, "closed stream" if client.nil?
         rescue *ACCEPT_CONNECTION_ERRORS
           pause = 0
           next
@@ -79,24 +188,22 @@ module Thrift
           sleep(pause)
           next
         rescue => e
+          return if stopping?
           raise unless defined?(OpenSSL::SSL::SSLError) && e.is_a?(OpenSSL::SSL::SSLError)
 
           pause = 0
           next
         end
-        # ServerSocket#accept returns nil once the socket is closed, for
-        # example by a shutdown during a pause.
-        raise IOError, "closed stream" if client.nil?
-
         pause = 0
         yield client
       end
     end
 
     # Called before each accept; return false to stop accepting. The servers
-    # that block in accept have nothing to wait for.
+    # that block in accept have nothing to wait for, and stop once shutdown
+    # has begun.
     def wait_for_client
-      true
+      !stopping?
     end
   end
 end
