@@ -164,7 +164,7 @@ jobs:
 
       - name: Install dependencies
         run: |
-          brew install automake bison flex boost libevent openssl libtool pkg-config
+          brew install automake bison flex libtool pkg-config
           echo "$(brew --prefix bison)/bin" >> $GITHUB_PATH
 
       - name: Run bootstrap
@@ -938,7 +938,7 @@ jobs:
 
       - name: Install dependencies
         run: |
-          brew install automake bison flex boost libevent openssl libtool pkg-config
+          brew install automake bison flex libtool pkg-config
           echo "$(brew --prefix bison)/bin" >> $GITHUB_PATH
 
       - name: Set up Python
