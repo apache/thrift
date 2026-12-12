@@ -25,8 +25,10 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.sun.net.httpserver.HttpServer;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -37,6 +39,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.zip.DeflaterOutputStream;
 import java.util.zip.GZIPOutputStream;
 import org.apache.hc.client5.http.HttpRoute;
 import org.apache.hc.client5.http.config.RequestConfig;
@@ -52,6 +55,7 @@ import org.apache.hc.core5.http.HttpHost;
 import org.apache.hc.core5.util.TimeValue;
 import org.apache.hc.core5.util.Timeout;
 import org.apache.thrift.TConfiguration;
+import org.apache.thrift.THttpClientResponseHandler;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -124,6 +128,26 @@ public class TestTHttpClient {
     endless("/endless-gzip", 200, true);
     endless("/endless-error", 500, false);
     endless("/endless-error-gzip", 500, true);
+    // answer with a gzip header and then empty stored deflate blocks, which decode to nothing, for
+    // as long as the client reads them
+    emptyBlocks("/empty-gzip", 200);
+    emptyBlocks("/empty-gzip-error", 500);
+    // answer with REPLY in the given content coding
+    encoded("/gzip", "gzip", false);
+    encoded("/deflate", "deflate", false);
+    encoded("/compress", "compress", false);
+    // answer with REPLY in gzip, followed by bytes for as long as the client reads them
+    encoded("/gzip-then-endless", "gzip", true);
+    encoded("/x-gzip", "x-gzip", false);
+    encoded("/deflate-gzip", "deflate, identity, gzip", false);
+    server.createContext(
+        "/empty-gzip-reply",
+        exchange -> {
+          drainRequest(exchange);
+          exchange.getResponseHeaders().add("Content-Encoding", "gzip");
+          exchange.sendResponseHeaders(200, -1);
+          exchange.close();
+        });
     server.createContext(
         "/short-error",
         exchange -> {
@@ -161,6 +185,81 @@ public class TestTHttpClient {
                   ? new GZIPOutputStream(exchange.getResponseBody(), true)
                   : exchange.getResponseBody()) {
             while (!Thread.currentThread().isInterrupted()) {
+              body.write(block);
+              body.flush();
+            }
+          } catch (IOException e) {
+            // the client stopped reading
+          }
+        });
+  }
+
+  private static void drainRequest(com.sun.net.httpserver.HttpExchange exchange)
+      throws IOException {
+    try (InputStream body = exchange.getRequestBody()) {
+      byte[] buffer = new byte[1024];
+      while (body.read(buffer) != -1) {
+        // drain the request
+      }
+    }
+  }
+
+  private void emptyBlocks(String path, int status) {
+    server.createContext(
+        path,
+        exchange -> {
+          drainRequest(exchange);
+          exchange.getResponseHeaders().add("Content-Encoding", "gzip");
+          exchange.sendResponseHeaders(status, 0);
+          // a stored block: BFINAL 0, BTYPE 00, then LEN 0 and NLEN 0xffff
+          byte[] blocks = new byte[5 * 1024];
+          for (int i = 0; i < blocks.length; i += 5) {
+            blocks[i + 3] = (byte) 0xff;
+            blocks[i + 4] = (byte) 0xff;
+          }
+          try (OutputStream body = exchange.getResponseBody()) {
+            body.write(new byte[] {0x1f, (byte) 0x8b, 8, 0, 0, 0, 0, 0, 0, (byte) 0xff});
+            while (!Thread.currentThread().isInterrupted()) {
+              body.write(blocks);
+              body.flush();
+            }
+          } catch (IOException e) {
+            // the client stopped reading
+          }
+        });
+  }
+
+  private void encoded(String path, String coding, boolean endless) {
+    server.createContext(
+        path,
+        exchange -> {
+          drainRequest(exchange);
+          String acceptEncoding = exchange.getRequestHeaders().getFirst("Accept-Encoding");
+          acceptEncodings.add(acceptEncoding == null ? "" : acceptEncoding);
+          byte[] content = REPLY;
+          for (String c : coding.split(",")) {
+            ByteArrayOutputStream encoded = new ByteArrayOutputStream();
+            c = c.trim();
+            if (c.equals("compress") || c.equals("identity")) {
+              encoded.write(content);
+            } else {
+              try (OutputStream out =
+                  c.endsWith("gzip")
+                      ? new GZIPOutputStream(encoded)
+                      : new DeflaterOutputStream(encoded)) {
+                out.write(content);
+              }
+            }
+            content = encoded.toByteArray();
+          }
+          ByteArrayOutputStream encoded = new ByteArrayOutputStream();
+          encoded.write(content);
+          exchange.getResponseHeaders().add("Content-Encoding", coding);
+          exchange.sendResponseHeaders(200, endless ? 0 : encoded.size());
+          try (OutputStream body = exchange.getResponseBody()) {
+            body.write(encoded.toByteArray());
+            byte[] block = new byte[8192];
+            while (endless && !Thread.currentThread().isInterrupted()) {
               body.write(block);
               body.flush();
             }
@@ -402,6 +501,136 @@ public class TestTHttpClient {
     try (CloseableHttpClient client = HttpClients.custom().setConnectionManager(pool).build()) {
       TTransportException e = flushFailsQuickly(boundedTransport(client, "/short-error", 0));
       assertEquals("HTTP Response code: 500", e.getCause().getMessage());
+      assertEquals(0, pool.getTotalStats().getLeased());
+      assertEquals(1, pool.getTotalStats().getAvailable());
+    }
+  }
+
+  private THttpClient pathTransport(CloseableHttpClient client, String path)
+      throws TTransportException {
+    return new THttpClient("http://localhost:" + server.getAddress().getPort() + path, client);
+  }
+
+  @Test
+  public void testCompressedReplyOfEmptyBlocksIsRefused() throws Exception {
+    try (CloseableHttpClient client = HttpClients.createDefault()) {
+      TTransportException e = flushFailsQuickly(boundedTransport(client, "/empty-gzip", 0));
+      assertEquals(TTransportException.MESSAGE_SIZE_LIMIT, e.getType());
+    }
+  }
+
+  @Test
+  public void testCompressedErrorReplyOfEmptyBlocksIsNotReadToItsEnd() throws Exception {
+    try (CloseableHttpClient client = HttpClients.createDefault()) {
+      TTransportException e = flushFailsQuickly(boundedTransport(client, "/empty-gzip-error", 0));
+      assertEquals("HTTP Response code: 500", e.getCause().getMessage());
+    }
+  }
+
+  @Test
+  public void testEndlessBytesAfterCompressedReplyAreRefused() throws Exception {
+    try (CloseableHttpClient client = HttpClients.createDefault()) {
+      TTransportException e = flushFailsQuickly(boundedTransport(client, "/gzip-then-endless", 0));
+      assertEquals(TTransportException.MESSAGE_SIZE_LIMIT, e.getType());
+    }
+  }
+
+  @Test
+  public void testCompressedRepliesAreDecoded() throws Exception {
+    for (String path : new String[] {"/gzip", "/x-gzip", "/deflate", "/deflate-gzip"}) {
+      try (CloseableHttpClient client = HttpClients.createDefault()) {
+        assertArrayEquals(REPLY, roundTrip(pathTransport(client, path)), path);
+      }
+    }
+    assertEquals(4, acceptEncodings.size());
+    for (String acceptEncoding : acceptEncodings) {
+      assertTrue(acceptEncoding.contains("gzip"), acceptEncoding);
+      assertTrue(acceptEncoding.contains("deflate"), acceptEncoding);
+    }
+  }
+
+  @Test
+  public void testContentInOtherCodingIsPassedOn() throws Exception {
+    try (CloseableHttpClient client = HttpClients.createDefault()) {
+      assertArrayEquals(REPLY, roundTrip(pathTransport(client, "/compress")));
+    }
+  }
+
+  @Test
+  public void testAcceptEncodingOfCallerIsKept() throws Exception {
+    try (CloseableHttpClient client = HttpClients.createDefault()) {
+      THttpClient transport = pathTransport(client, "/gzip");
+      transport.setCustomHeader("accept-encoding", "gzip");
+      assertArrayEquals(REPLY, roundTrip(transport));
+    }
+    assertEquals(Collections.singletonList("gzip"), acceptEncodings);
+  }
+
+  @Test
+  public void testContentCompressionOfClientIsTakenOver() throws Exception {
+    RequestConfig defaults =
+        RequestConfig.copy(CLIENT_DEFAULTS).setContentCompressionEnabled(true).build();
+    try (CloseableHttpClient client =
+        HttpClients.custom()
+            .setDefaultRequestConfig(defaults)
+            .addRequestInterceptorFirst(
+                (request, entity, context) ->
+                    effective.set(HttpClientContext.adapt(context).getRequestConfig()))
+            .build()) {
+      assertArrayEquals(REPLY, roundTrip(pathTransport(client, "/gzip")));
+    }
+    // the transport decodes the reply itself, with the client's defaults otherwise unchanged
+    assertEquals(
+        RequestConfig.copy(defaults).setContentCompressionEnabled(false).build().toString(),
+        String.valueOf(effective.get()));
+  }
+
+  @Test
+  public void testClientBuiltWithoutContentCompressionGetsDecodedReplies() throws Exception {
+    // disableContentCompression() leaves content compression enabled in the default request
+    // configuration, so the transport asks for compressed content and decodes it itself
+    try (CloseableHttpClient client = HttpClients.custom().disableContentCompression().build()) {
+      assertArrayEquals(REPLY, roundTrip(pathTransport(client, "/gzip")));
+    }
+    assertEquals(
+        Collections.singletonList(THttpClientResponseHandler.ACCEPT_ENCODING), acceptEncodings);
+  }
+
+  @Test
+  public void testEmptyCompressedReplyIsRead() throws Exception {
+    try (CloseableHttpClient client = HttpClients.createDefault()) {
+      THttpClient transport = pathTransport(client, "/empty-gzip-reply");
+      transport.write(REQUEST);
+      transport.flush();
+      assertEquals(0, readAll(transport).length);
+    }
+  }
+
+  private static byte[] readAll(THttpClient transport) {
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    byte[] buffer = new byte[256];
+    try {
+      int n;
+      while ((n = transport.read(buffer, 0, buffer.length)) > 0) {
+        out.write(buffer, 0, n);
+      }
+    } catch (TTransportException e) {
+      // no more data available
+    }
+    return out.toByteArray();
+  }
+
+  @Test
+  public void testCompressedReplyKeepsTheConnection() throws Exception {
+    PoolingHttpClientConnectionManager pool =
+        PoolingHttpClientConnectionManagerBuilder.create()
+            .setMaxConnTotal(1)
+            .setMaxConnPerRoute(1)
+            .build();
+    try (CloseableHttpClient client = HttpClients.custom().setConnectionManager(pool).build()) {
+      for (int i = 0; i < 3; i++) {
+        assertArrayEquals(REPLY, roundTrip(pathTransport(client, "/gzip")));
+      }
       assertEquals(0, pool.getTotalStats().getLeased());
       assertEquals(1, pool.getTotalStats().getAvailable());
     }

@@ -58,6 +58,18 @@ import org.apache.thrift.THttpClientResponseHandler;
  * <p>Also note that under high load, the HttpURLConnection implementation may exhaust the open file
  * descriptor limit.
  *
+ * <p>When the HttpClient's default request configuration enables content compression, this
+ * transport disables it for its requests, asks for gzip, x-gzip and deflate content and decodes it
+ * itself, so that the maximum message size also limits the encoded content. That needs an
+ * HttpClient that implements {@link Configurable}, as the clients built by {@code HttpClients} do.
+ * A client built with {@code disableContentCompression()} keeps content compression enabled in its
+ * default request configuration, so its requests ask for compressed content too; set {@code
+ * setContentCompressionEnabled(false)} in its default request configuration instead. When an
+ * Accept-Encoding custom header is set on this transport, or with any other HttpClient, the client
+ * decodes the content with its own decoders, and the limit applies to the decoded content only;
+ * build such a client with content compression disabled when the limit must also cover the encoded
+ * content.
+ *
  * @see <a href="https://issues.apache.org/jira/browse/THRIFT-970">THRIFT-970</a>
  */
 public class THttpClient extends TEndpointTransport {
@@ -243,29 +255,63 @@ public class THttpClient extends TEndpointTransport {
     requestBuffer_.write(buf, off, len);
   }
 
+  private boolean hasCustomHeader(String name) {
+    if (customHeaders_ != null) {
+      for (String key : customHeaders_.keySet()) {
+        if (name.equalsIgnoreCase(key)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Returns the default request configuration of the client, or null when it is not known: only
+   * that of a {@link Configurable} client or a {@link MinimalHttpClient} is.
+   */
+  private RequestConfig getClientDefaults() {
+    if (client instanceof Configurable) {
+      RequestConfig defaults = ((Configurable) client).getConfig();
+      return defaults != null ? defaults : RequestConfig.DEFAULT;
+    }
+    if (client instanceof MinimalHttpClient) {
+      // has no default request configuration of its own and uses RequestConfig.DEFAULT
+      return RequestConfig.DEFAULT;
+    }
+    return null;
+  }
+
+  /**
+   * Whether this transport decodes the content of a response itself, instead of the client: when
+   * the client would otherwise decode it. Only then does the size limit also cover the encoded
+   * content, which the client's decoding would hide from it. A {@link MinimalHttpClient} does not
+   * decode content.
+   */
+  private boolean decodesContent(RequestConfig defaults) {
+    return client instanceof Configurable
+        && defaults != null
+        && defaults.isContentCompressionEnabled();
+  }
+
   /**
    * Returns the request configuration for the next request, or null to leave the default request
-   * configuration of the client in effect. A timeout set on this transport is added on top of the
-   * client's own defaults; that needs a client whose defaults are known (see {@link
-   * #setConnectTimeout}).
+   * configuration of the client in effect. A timeout set on this transport, and the switch that
+   * leaves content decoding to this transport, are added on top of the client's own defaults; that
+   * needs a client whose defaults are known (see {@link #setConnectTimeout}).
    */
-  private RequestConfig getRequestConfig() {
-    if (connectTimeout_ <= 0) {
+  private RequestConfig getRequestConfig(RequestConfig defaults, boolean decodeContent) {
+    if (defaults == null || (connectTimeout_ <= 0 && !decodeContent)) {
       return null;
     }
-    RequestConfig defaults;
-    if (client instanceof Configurable) {
-      defaults = ((Configurable) client).getConfig();
-    } else if (client instanceof MinimalHttpClient) {
-      // has no default request configuration of its own and uses RequestConfig.DEFAULT
-      defaults = null;
-    } else {
-      // the client's defaults are unknown: leave them in effect, without the timeout
-      return null;
+    RequestConfig.Builder config = RequestConfig.copy(defaults);
+    if (connectTimeout_ > 0) {
+      config.setConnectionRequestTimeout(Timeout.ofMilliseconds(connectTimeout_));
     }
-    return RequestConfig.copy(defaults != null ? defaults : RequestConfig.DEFAULT)
-        .setConnectionRequestTimeout(Timeout.ofMilliseconds(connectTimeout_))
-        .build();
+    if (decodeContent) {
+      config.setContentCompressionEnabled(false);
+    }
+    return config.build();
   }
 
   private ConnectionConfig getConnectionConfig() {
@@ -299,7 +345,10 @@ public class THttpClient extends TEndpointTransport {
     HttpPost post = new HttpPost(this.url_.getFile());
     try {
       // Set request to path + query string
-      RequestConfig requestConfig = getRequestConfig();
+      RequestConfig defaults = getClientDefaults();
+      // content codings the caller asks for are left to the client to decode
+      boolean decodeContent = decodesContent(defaults) && !hasCustomHeader("Accept-Encoding");
+      RequestConfig requestConfig = getRequestConfig(defaults, decodeContent);
       if (null != requestConfig) {
         post.setConfig(requestConfig);
       }
@@ -307,12 +356,16 @@ public class THttpClient extends TEndpointTransport {
       if (null != customHeaders_) {
         customHeaders_.forEach(post::addHeader);
       }
+      if (decodeContent) {
+        post.addHeader("Accept-Encoding", THttpClientResponseHandler.ACCEPT_ENCODING);
+      }
       post.setEntity(new ByteArrayEntity(data, null));
       inputStream_ =
           client.execute(
               this.host,
               post,
-              new THttpClientResponseHandler(getConfiguration().getMaxMessageSize(), post::abort));
+              new THttpClientResponseHandler(
+                  getConfiguration().getMaxMessageSize(), post::abort, decodeContent));
     } catch (IOException ioe) {
       // Abort method so the connection gets released back to the connection manager
       post.abort();
