@@ -197,6 +197,16 @@ public class TestTHttpClient {
   }
 
   @Test
+  public void testZlibCloseDoesNotSendAnotherRequest() throws Exception {
+    try (CloseableHttpClient client = clientWithoutContentCompression();
+        TZlibTransport zlib = new TZlibTransport(transport(client))) {
+      zlib.write(REQUEST);
+      zlib.flush();
+    }
+    assertEquals(1, acceptEncodings.size());
+  }
+
+  @Test
   public void testContentCompressionIsRequestedByDefault() throws Exception {
     try (CloseableHttpClient client = HttpClients.createDefault()) {
       assertArrayEquals(REPLY, roundTrip(transport(client)));

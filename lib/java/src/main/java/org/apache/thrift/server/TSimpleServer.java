@@ -105,13 +105,7 @@ public class TSimpleServer extends TServer {
         eventHandler_.deleteContext(connectionContext, inputProtocol, outputProtocol);
       }
 
-      if (inputTransport != null) {
-        inputTransport.close();
-      }
-
-      if (outputTransport != null) {
-        outputTransport.close();
-      }
+      closeClientTransports(client, inputTransport, outputTransport);
     }
     setServing(false);
   }
