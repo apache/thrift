@@ -23,12 +23,14 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestHttpClient(t *testing.T) {
@@ -368,5 +370,179 @@ func TestHttpClientRedirectLimit(t *testing.T) {
 	}
 	if n := hits.Load(); n != 10 {
 		t.Errorf("Server received %d requests, expected 10", n)
+	}
+}
+
+// endlessHandler answers with the given status and a body that goes on until
+// the client stops reading it.
+func endlessHandler(status int) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		w.WriteHeader(status)
+		block := make([]byte, 8192)
+		for {
+			if _, err := w.Write(block); err != nil {
+				return
+			}
+			w.(http.Flusher).Flush()
+		}
+	}
+}
+
+// returnsWithin fails the test when f does not return within 5 seconds.
+func returnsWithin(t *testing.T, name string, f func() error) error {
+	t.Helper()
+	done := make(chan error, 1)
+	go func() { done <- f() }()
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(5 * time.Second):
+		t.Fatalf("%s did not return within 5 seconds", name)
+		return nil
+	}
+}
+
+func TestHttpClientErrorReplyIsNotReadToItsEnd(t *testing.T) {
+	server := httptest.NewServer(endlessHandler(http.StatusInternalServerError))
+	defer server.Close()
+	defer server.CloseClientConnections()
+
+	trans, err := NewTHttpClient(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trans.Write([]byte("request"))
+	err = returnsWithin(t, "Flush", func() error { return trans.Flush(context.Background()) })
+	if err == nil || !strings.Contains(err.Error(), "HTTP Response code: 500") {
+		t.Fatalf("Flush returned %v, want the HTTP Response code: 500 error", err)
+	}
+}
+
+func TestHttpClientRestOfReplyIsNotReadToItsEnd(t *testing.T) {
+	server := httptest.NewServer(endlessHandler(http.StatusOK))
+	defer server.Close()
+	defer server.CloseClientConnections()
+
+	trans, err := NewTHttpClient(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := trans.(*THttpClient)
+	readSome := func() {
+		t.Helper()
+		client.Write([]byte("request"))
+		if err := returnsWithin(t, "Flush", func() error { return client.Flush(context.Background()) }); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.ReadFull(client, make([]byte, 16)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// the next Flush closes the rest of the earlier reply
+	readSome()
+	readSome()
+	// and so does Close
+	if err := returnsWithin(t, "Close", client.Close); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestHttpClientShortRestOfReplyKeepsTheConnection(t *testing.T) {
+	var conns atomic.Int32
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		w.Write([]byte("reply with an unread rest"))
+	}))
+	server.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			conns.Add(1)
+		}
+	}
+	server.Start()
+	defer server.Close()
+
+	trans, err := NewTHttpClient(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		trans.Write([]byte("request"))
+		if err := trans.Flush(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.ReadFull(trans, make([]byte, 5)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	trans.Close()
+	if n := conns.Load(); n != 1 {
+		t.Errorf("the client opened %d connections, want 1", n)
+	}
+}
+
+func TestHttpClientCompressedErrorReplyIsNotReadToItsEnd(t *testing.T) {
+	// a gzip body of empty stored blocks, which decompress to nothing, for as
+	// long as the client reads it
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		w.Header().Set("Content-Encoding", "gzip")
+		w.WriteHeader(http.StatusInternalServerError)
+		w.Write([]byte{0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 0xff})
+		block := bytes.Repeat([]byte{0, 0, 0, 0xff, 0xff}, 1024)
+		for {
+			if _, err := w.Write(block); err != nil {
+				return
+			}
+			w.(http.Flusher).Flush()
+		}
+	}))
+	defer server.Close()
+	defer server.CloseClientConnections()
+
+	trans, err := NewTHttpClient(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trans.Write([]byte("request"))
+	err = returnsWithin(t, "Flush", func() error { return trans.Flush(context.Background()) })
+	if err == nil || !strings.Contains(err.Error(), "HTTP Response code: 500") {
+		t.Fatalf("Flush returned %v, want the HTTP Response code: 500 error", err)
+	}
+}
+
+func TestHttpClientLongReplyWithShortRestKeepsTheConnection(t *testing.T) {
+	var conns atomic.Int32
+	reply := bytes.Repeat([]byte("x"), 10<<10)
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		w.Header().Set("Content-Length", strconv.Itoa(len(reply)))
+		w.Write(reply)
+	}))
+	server.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			conns.Add(1)
+		}
+	}
+	server.Start()
+	defer server.Close()
+
+	trans, err := NewTHttpClient(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		trans.Write([]byte("request"))
+		if err := trans.Flush(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.ReadFull(trans, make([]byte, 9<<10)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	trans.Close()
+	if n := conns.Load(); n != 1 {
+		t.Errorf("the client opened %d connections, want 1", n)
 	}
 }

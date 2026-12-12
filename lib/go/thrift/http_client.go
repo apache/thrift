@@ -138,15 +138,25 @@ func (p *THttpClient) IsOpen() bool {
 	return p.response != nil || p.requestBuffer != nil
 }
 
+// maxDrainSize is the most of an unread response body that closeResponse reads
+// before closing it, so that a short rest leaves the connection for reuse. It is
+// the size net/http itself reads of a redirect response's body before following it.
+const maxDrainSize = 2 << 10
+
 func (p *THttpClient) closeResponse() error {
 	var err error
 	if p.response != nil && p.response.Body != nil {
 		// The docs specify that if keepalive is enabled and the response body is not
 		// read to completion the connection will never be returned to the pool and
-		// reused. Errors are being ignored here because if the connection is invalid
-		// and this fails for some reason, the Close() method will do any remaining
-		// cleanup.
-		io.Copy(io.Discard, p.response.Body)
+		// reused. A short rest is read, so the connection can be reused; for HTTP/1.x,
+		// closing the body with more left drops the connection instead. A body the
+		// transport decompressed is not read: its compressed stream can go on without
+		// yielding a byte, so no number of bytes read would bound it. Errors are being
+		// ignored here because if the connection is invalid and this fails for some
+		// reason, the Close() method will do any remaining cleanup.
+		if !p.response.Uncompressed {
+			io.CopyN(io.Discard, p.response.Body, maxDrainSize)
+		}
 
 		err = p.response.Body.Close()
 	}
