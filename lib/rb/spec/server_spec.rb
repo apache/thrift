@@ -902,6 +902,304 @@ describe "Server" do
     end
   end
 
+  describe "#shutdown" do
+    # Reads a 4-byte request, lets the example stop the server from the
+    # handler, and answers "pong".
+    class ShutdownFromHandlerProcessor
+      attr_accessor :server
+
+      def process(iprot, oprot)
+        iprot.trans.read_all(4)
+        server.shutdown(0)
+        oprot.trans.write("pong")
+        oprot.trans.flush
+      end
+    end
+
+    class ShutdownDuringAcceptServerSocket < EphemeralServerSocket
+      attr_accessor :server
+
+      def accept
+        super.tap { server.shutdown(0) }
+      end
+    end
+
+    before(:each) do
+      @threads = ThreadGroup.new
+      @ready = Queue.new
+      @handled = Queue.new
+      @release = Queue.new
+      @log = StringIO.new
+      @processor = PongAfterReleaseProcessor.new(@handled, @release)
+      @server_transport = EphemeralServerSocket.new(@ready)
+      @transport_factory = Thrift::BufferedTransportFactory.new
+    end
+
+    after(:each) do
+      until (threads = @threads.list).empty?
+        threads.each(&:kill)
+        threads.each(&:join)
+      end
+      @server_transport.close
+    end
+
+    def in_server_threads
+      previous_group = Thread.current.group
+      # Children inherit the group before their thread blocks can run.
+      @threads.add(Thread.current)
+      yield
+    ensure
+      previous_group.add(Thread.current)
+    end
+
+    # Starts serve in a thread whose value is what serve returned.
+    def start_server(server)
+      thread = in_server_threads { Thread.new { server.serve } }
+      [thread, Timeout.timeout(2) { @ready.pop }]
+    end
+
+    def connect(port)
+      TCPSocket.new("127.0.0.1", port).tap { |client| @clients << client }
+    end
+
+    def expect_closed_by_server(client)
+      expect(IO.select([client], nil, nil, 2)).not_to be_nil
+      data = begin
+        client.read_nonblock(4)
+      rescue EOFError, Errno::ECONNRESET
+        nil
+      end
+      expect(data).to be_nil
+    end
+
+    def expect_serve_returned(server_thread)
+      expect(server_thread.join(2)).to equal(server_thread)
+      expect(server_thread.value).to be_nil
+    end
+
+    around(:each) do |example|
+      @clients = []
+      example.run
+    ensure
+      @clients.each(&:close)
+    end
+
+    it "waits for the threaded connection to finish closing" do
+      closing = Queue.new
+      release = Queue.new
+      factory = Thrift::BufferedTransportFactory.new
+      allow(factory).to receive(:get_transport).and_wrap_original do |get, client|
+        get.call(client).tap do |trans|
+          trans.define_singleton_method(:close) do
+            closing << true
+            release.pop
+            super()
+          end
+        end
+      end
+      server = Thrift::ThreadedServer.new(@processor, @server_transport, factory)
+      thread, port = start_server(server)
+      client = connect(port)
+      client.write("ping")
+      Timeout.timeout(2) { @handled.pop }
+      stop = server.shutdown(0, false)
+      @release << :reply
+      Timeout.timeout(2) { closing.pop }
+      expect(thread.join(0.1)).to be_nil
+      release << true
+      expect_serve_returned(thread)
+      expect(stop.join(2)).to equal(stop)
+    end
+
+    it "returns from rescuable_serve after shutdown" do
+      server = Thrift::ThreadPoolServer.new(@processor, @server_transport, @transport_factory, nil, 1)
+      thread = in_server_threads { Thread.new { server.rescuable_serve } }
+      Timeout.timeout(2) { @ready.pop }
+      server.shutdown
+      expect_serve_returned(thread)
+    end
+
+    it "starts no pool worker in place of one cut off after the timeout" do
+      server = Thrift::ThreadPoolServer.new(@processor, @server_transport, @transport_factory, nil, 1, logger: Logger.new(@log))
+      server_thread, port = start_server(server)
+      client = connect(port)
+      client.write("ping")
+      Timeout.timeout(2) { @handled.pop }
+      allow(Thread).to receive(:new).and_call_original
+
+      # Without Timeout, which can start a thread of its own.
+      server.shutdown(0.05)
+
+      expect_serve_returned(server_thread)
+      expect(Thread).not_to have_received(:new)
+    end
+
+    [Thrift::SimpleServer, Thrift::ThreadedServer, Thrift::ThreadPoolServer].each do |server_class|
+      kind = server_class.name.split("::").last
+
+      context "on #{kind}" do
+        let(:server) { server_class.new(@processor, @server_transport, @transport_factory, logger: Logger.new(@log)) }
+
+        it "does not process the next buffered request" do
+          server_thread, port = start_server(server)
+          client = connect(port)
+          client.write("pingping")
+          Timeout.timeout(2) { @handled.pop }
+          stop = server.shutdown(0, false)
+          Timeout.timeout(2) { sleep 0.01 until @server_transport.closed? }
+          2.times { @release << :reply }
+          expect(Timeout.timeout(2) { client.read }).to eq("pong")
+          expect(@handled).to be_empty
+          expect_serve_returned(server_thread)
+          expect(stop.join(2)).to equal(stop)
+        end
+
+        it "does not serve a request that arrives after shutdown began" do
+          server_thread, port = start_server(server)
+          client = connect(port)
+          client.write("ping")
+          Timeout.timeout(2) { @handled.pop }
+
+          stop = server.shutdown(0, false)
+          Timeout.timeout(2) { sleep 0.01 until @server_transport.closed? }
+          client.write("ping")
+          2.times { @release << :reply }
+
+          expect(Timeout.timeout(2) { client.read(4) }).to eq("pong")
+          expect_closed_by_server(client)
+          expect_serve_returned(server_thread)
+          expect(stop.join(2)).to equal(stop)
+          expect(@handled).to be_empty
+        end
+
+        it "honors the first shutdown even before its thread runs" do
+          stop = server.shutdown(0, false)
+          expect(server.shutdown(1, false)).to be_nil
+          expect(stop.join(2).name).to eq("thrift.shutdown")
+        end
+
+        it "stops accepting, lets a running call reply, and then returns from serve" do
+          server_thread, port = start_server(server)
+          client = connect(port)
+          client.write("ping")
+          Timeout.timeout(2) { @handled.pop }
+
+          shutdown_thread = server.shutdown(0, false)
+          Timeout.timeout(2) { sleep 0.01 until @server_transport.closed? }
+
+          # IO#close releases the descriptor only once the threads blocked in
+          # accept on it have left, so connecting can still succeed briefly.
+          expect do
+            Timeout.timeout(2) do
+              loop do
+                TCPSocket.new("127.0.0.1", port).close
+                sleep 0.01
+              end
+            end
+          end.to raise_error(Errno::ECONNREFUSED)
+          # serve waits for the running call
+          expect(server_thread.join(0.2)).to be_nil
+          @release << :reply
+          expect(Timeout.timeout(2) { client.read(4) }).to eq("pong")
+          expect_closed_by_server(client)
+          expect_serve_returned(server_thread)
+          expect(shutdown_thread.join(2)).to equal(shutdown_thread)
+          expect(@log.string).not_to include("ERROR")
+        end
+
+        it "closes an idle connection at once" do
+          server_thread, port = start_server(server)
+          client = connect(port)
+          client.write("ping")
+          handler = Timeout.timeout(2) { @handled.pop }
+          @release << :reply
+          expect(Timeout.timeout(2) { client.read(4) }).to eq("pong")
+
+          # Well before the connection's 5 s read timeout ends it.
+          Timeout.timeout(2) { server.shutdown(0) }
+
+          expect_closed_by_server(client)
+          expect_serve_returned(server_thread)
+          expect(handler.join(2)).to equal(handler) unless handler == server_thread
+          expect(@log.string).not_to include("ERROR")
+        end
+
+        it "cuts off a call still running after the timeout" do
+          server_thread, port = start_server(server)
+          client = connect(port)
+          client.write("ping")
+          handler = Timeout.timeout(2) { @handled.pop }
+
+          started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+          Timeout.timeout(2) { server.shutdown(0.2) }
+
+          expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started).to be >= 0.2
+          expect_closed_by_server(client)
+          if handler == server_thread
+            # SimpleServer runs the call in serve, which returns once it does.
+            expect(server_thread.join(0.1)).to be_nil
+            @release << :reply
+          else
+            expect(handler.join(2)).to equal(handler)
+          end
+          expect_serve_returned(server_thread)
+        end
+
+        it "returns from serve after a handler stops the server" do
+          processor = ShutdownFromHandlerProcessor.new
+          server = server_class.new(processor, @server_transport, @transport_factory, logger: Logger.new(@log))
+          processor.server = server
+          server_thread, port = start_server(server)
+          client = connect(port)
+
+          client.write("ping")
+
+          expect(Timeout.timeout(2) { client.read(4) }).to eq("pong")
+          expect_closed_by_server(client)
+          expect_serve_returned(server_thread)
+        end
+
+        it "closes a client it accepts while shutting down without serving it" do
+          @server_transport = ShutdownDuringAcceptServerSocket.new(@ready)
+          @server_transport.server = server
+          server_thread, port = start_server(server)
+          client = connect(port)
+
+          client.write("ping")
+
+          expect_closed_by_server(client)
+          expect_serve_returned(server_thread)
+          expect(@handled).to be_empty
+        end
+
+        it "returns from serve at once after an earlier shutdown" do
+          server.shutdown(0)
+          expect(@server_transport).not_to receive(:listen)
+          server_thread = in_server_threads { Thread.new { server.serve } }
+
+          expect_serve_returned(server_thread)
+          expect(@server_transport).to be_closed
+        end
+
+        it "can be called from a signal trap" do
+          server_thread, port = start_server(server)
+          client = connect(port)
+          client.write("ping")
+          @release << :reply
+          expect(Timeout.timeout(2) { client.read(4) }).to eq("pong")
+
+          previous = trap("USR2") { server.shutdown(0, false) }
+          Process.kill("USR2", Process.pid)
+
+          expect_serve_returned(server_thread)
+          expect_closed_by_server(client)
+        ensure
+          trap("USR2", previous || "DEFAULT")
+        end
+      end
+    end
+  end
+
   describe "thread names" do
     before(:each) do
       @threads = ThreadGroup.new

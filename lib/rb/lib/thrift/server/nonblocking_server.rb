@@ -38,14 +38,11 @@ module Thrift
       else
         @logger = logger
       end
-      @shutdown_semaphore = Mutex.new
-      @transport_semaphore = Mutex.new
     end
 
     def serve
       @logger.info "Starting #{self}"
-      @server_transport.listen
-      @io_manager = start_io_manager
+      return unless listen { @io_manager = start_io_manager }
 
       begin
         accept_clients do |socket|
@@ -58,37 +55,18 @@ module Thrift
       raise @io_manager.error if @io_manager.error
       # we must be shutting down
       @logger.info "#{self} is shutting down, goodbye"
+      nil
     ensure
-      @transport_semaphore.synchronize do
-        @server_transport.close
-      end
+      close_server_transport
       @io_manager.ensure_closed unless @io_manager.nil?
     end
 
-    def shutdown(timeout = 0, block = true)
-      @shutdown_semaphore.synchronize do
-        return if @is_shutdown
-        @is_shutdown = true
-      end
-      # nonblocking is intended for calling from within a Handler
-      # but we can't change the order of operations here, so lets thread
-      shutdown_proc = lambda do
-        @io_manager.shutdown(timeout)
-        @transport_semaphore.synchronize do
-          @server_transport.close # this will break the accept loop
-        end
-      end
-      if block
-        shutdown_proc.call
-      else
-        Thread.new do
-          Thread.current.name = "thrift.shutdown"
-          shutdown_proc.call
-        end
-      end
-    end
-
     private
+
+    def stop(timeout)
+      @lock.synchronize { @io_manager }&.shutdown(timeout)
+      close_server_transport
+    end
 
     # Waits until a client is ready to be accepted, and returns false once the
     # server is shutting down or the IO manager has failed.

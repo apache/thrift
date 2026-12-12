@@ -62,6 +62,10 @@ module Thrift
       @server.start
     end
 
+    def shutdown(*)
+      raise NotImplementedError
+    end
+
     RackApplication = Thrift::RackApplication
   end
 end

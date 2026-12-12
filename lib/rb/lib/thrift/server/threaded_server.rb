@@ -23,29 +23,23 @@ require "thread"
 module Thrift
   class ThreadedServer < BaseServer
     def serve
-      @server_transport.listen
+      return unless listen
+
       accept_clients do |client|
         trans = @transport_factory.get_transport(client)
         prot = @protocol_factory.get_protocol(trans)
+        # Count the connection even if shutdown runs before the thread starts.
+        @lock.synchronize { @connections[client] = nil }
         Thread.new(prot, trans) do |p, t|
           Thread.current.name = "thrift.threaded"
-          loop do
-            @processor.process(p, p)
-          end
-        rescue Thrift::TransportException, Thrift::ProtocolException
+          process_client(client, p)
         ensure
-          begin
-            t.close
-          rescue Thrift::TransportException => e
-            # Closing can fail to flush a reply to a client that has gone away.
-            @logger.debug("Error while closing a client connection: #{e.inspect}")
-          rescue => e
-            @logger.error("Error while closing a client connection: #{e.inspect}")
-          end
+          close_client(client, t)
         end
       end
+      @lock.synchronize { @drained.wait(@lock) until @connections.empty? }
     ensure
-      @server_transport.close
+      close_server_transport
     end
 
     def to_s

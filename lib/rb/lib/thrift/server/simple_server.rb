@@ -21,34 +21,23 @@
 module Thrift
   class SimpleServer < BaseServer
     def serve
-      @server_transport.listen
+      return unless listen
+
       accept_clients do |client|
         trans = @transport_factory.get_transport(client)
         prot = @protocol_factory.get_protocol(trans)
         begin
-          loop do
-            @processor.process(prot, prot)
-          end
-        rescue Thrift::TransportException, Thrift::ProtocolException
-          # The client hung up or sent a message this connection could not
-          # read. Close it below and keep accepting other clients.
+          process_client(client, prot)
         rescue StandardError, ScriptError, SystemStackError => e
           # Any other error raised while serving this one client must not end
           # the accept loop. Log it, close the connection, and keep serving.
           @logger.error("Error while serving a client connection: #{e.inspect}")
         ensure
-          begin
-            trans.close
-          rescue Thrift::TransportException => e
-            # Closing can fail to flush a reply to a client that has gone away.
-            @logger.debug("Error while closing a client connection: #{e.inspect}")
-          rescue => e
-            @logger.error("Error while closing a client connection: #{e.inspect}")
-          end
+          close_client(client, trans)
         end
       end
     ensure
-      @server_transport.close
+      close_server_transport
     end
 
     def to_s

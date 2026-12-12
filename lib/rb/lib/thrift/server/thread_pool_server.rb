@@ -63,14 +63,15 @@ module Thrift
     ## once the server transport is closed, no worker is started in place
     ## of one that ends, and serve returns after the running workers end.
     def serve
-      @server_transport.listen
+      return unless listen
+
       next_worker_id = 0
       accepting = true
 
       begin
         loop do
           @thread_q.push(:token)
-          break unless accepting
+          break if stopping? || !accepting
 
           Thread.new(next_worker_id) do |worker_id|
             Thread.current.name = "thrift.pool.#{worker_id}"
@@ -78,10 +79,7 @@ module Thrift
               trans = @transport_factory.get_transport(client)
               prot = @protocol_factory.get_protocol(trans)
               begin
-                loop do
-                  @processor.process(prot, prot)
-                end
-              rescue Thrift::TransportException, Thrift::ProtocolException
+                process_client(client, prot)
               rescue => e
                 # rescuable_serve relays the exception to its caller.
                 raise if @running
@@ -90,14 +88,7 @@ module Thrift
                 # connection, and keep accepting clients.
                 @logger.error("Error while serving a client connection: #{e.inspect}")
               ensure
-                begin
-                  trans.close
-                rescue Thrift::TransportException => e
-                  # Closing can fail to flush a reply to a client that has gone away.
-                  @logger.debug("Error while closing a client connection: #{e.inspect}")
-                rescue => e
-                  @logger.error("Error while closing a client connection: #{e.inspect}")
-                end
+                close_client(client, trans)
               end
             end
           rescue => e
@@ -121,7 +112,7 @@ module Thrift
         @thread_q.clear
         nil
       ensure
-        @server_transport.close
+        close_server_transport
       end
     end
 
