@@ -100,6 +100,14 @@ describe "NonblockingServer" do
     end
   end
 
+  it "does not listen after an earlier shutdown" do
+    transport = Thrift::ServerSocket.new(0)
+    server = Thrift::NonblockingServer.new(nil, transport)
+    server.shutdown
+    expect(transport).not_to receive(:listen)
+    expect(server.serve).to be_nil
+  end
+
   describe Thrift::NonblockingServer do
     before(:each) do
       @port = available_port
@@ -325,6 +333,17 @@ describe "NonblockingServer" do
       @catch_exceptions = true
       expect(@server_thread.join(3)).not_to be_nil
       expect(result).to be_empty
+    end
+
+    it "can be shut down from a signal trap" do
+      setup_client.greeting(false)
+
+      previous = trap("USR2") { @server.shutdown(0, false) }
+      Process.kill("USR2", Process.pid)
+
+      expect(@server_thread.join(2)).not_to be_nil
+    ensure
+      trap("USR2", previous || "DEFAULT")
     end
 
     it "should allow shutting down in response to a message" do

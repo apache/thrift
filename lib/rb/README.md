@@ -97,6 +97,37 @@ server = Thrift::ThreadedServer.new(processor, server_transport,
 server.serve
 ```
 
+### Stopping a server
+
+`shutdown(timeout = 0, block = true)` stops `SimpleServer`, `ThreadedServer`,
+`ThreadPoolServer` and `NonblockingServer`. The server stops accepting clients
+and closes the connections that are waiting for their next request. It then
+waits up to `timeout` seconds for the running calls to reply. A timeout of 0
+waits for as long as the calls take. Once the timeout passes, the server closes
+the connections of the calls still running and kills their threads. The
+exception is `SimpleServer`: it runs calls in the thread that called `serve`,
+so it does not kill that thread. `serve` returns once the calls are done.
+
+A signal trap cannot wait for a lock, so it must pass `block = false`. The
+server then stops in a new thread:
+
+```ruby
+%w[INT TERM].each { |signal| trap(signal) { server.shutdown(10, false) } }
+
+server.serve # returns once the running calls reply, or 10 s after the signal
+```
+
+On `SimpleServer`, `ThreadedServer` and `ThreadPoolServer`, a handler can call
+`server.shutdown` and still send its reply. A `NonblockingServer` handler must
+call `server.shutdown(0, false)` and return without joining the shutdown
+thread. Otherwise, shutdown waits for the handler that called it.
+
+To end connections, the blocking servers call `to_io` on each client transport
+the server transport accepted and shut down that socket. `Thrift::Socket`,
+`Thrift::SSLSocket` and `Thrift::UNIXSocket` provide `to_io`. A custom server
+transport whose clients do not provide it cannot be stopped this way:
+`shutdown` raises `NoMethodError`.
+
 ## Rack HTTP Endpoint
 
 Ruby HTTP transport can be mounted as a Rack application, so applications can
