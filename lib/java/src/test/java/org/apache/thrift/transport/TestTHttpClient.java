@@ -118,9 +118,14 @@ public class TestTHttpClient {
             }
           });
     }
-    // answers with a body that goes on for as long as the client reads it
+    // answer with a body that goes on for as long as the client reads it, plain or gzip, as a
+    // reply or as a server error
+    endless("/endless", 200, false);
+    endless("/endless-gzip", 200, true);
+    endless("/endless-error", 500, false);
+    endless("/endless-error-gzip", 500, true);
     server.createContext(
-        "/endless",
+        "/short-error",
         exchange -> {
           try (InputStream body = exchange.getRequestBody()) {
             byte[] buffer = new byte[1024];
@@ -128,19 +133,17 @@ public class TestTHttpClient {
               // drain the request
             }
           }
-          exchange.sendResponseHeaders(200, 0);
-          byte[] block = new byte[8192];
+          exchange.sendResponseHeaders(500, REPLY.length);
           try (OutputStream body = exchange.getResponseBody()) {
-            while (!Thread.currentThread().isInterrupted()) {
-              body.write(block);
-            }
-          } catch (IOException e) {
-            // the client stopped reading
+            body.write(REPLY);
           }
         });
-    // answers with a gzip body that goes on for as long as the client reads it
+    server.start();
+  }
+
+  private void endless(String path, int status, boolean gzip) {
     server.createContext(
-        "/endless-gzip",
+        path,
         exchange -> {
           try (InputStream body = exchange.getRequestBody()) {
             byte[] buffer = new byte[1024];
@@ -148,10 +151,15 @@ public class TestTHttpClient {
               // drain the request
             }
           }
-          exchange.getResponseHeaders().add("Content-Encoding", "gzip");
-          exchange.sendResponseHeaders(200, 0);
+          if (gzip) {
+            exchange.getResponseHeaders().add("Content-Encoding", "gzip");
+          }
+          exchange.sendResponseHeaders(status, 0);
           byte[] block = new byte[8192];
-          try (OutputStream body = new GZIPOutputStream(exchange.getResponseBody(), true)) {
+          try (OutputStream body =
+              gzip
+                  ? new GZIPOutputStream(exchange.getResponseBody(), true)
+                  : exchange.getResponseBody()) {
             while (!Thread.currentThread().isInterrupted()) {
               body.write(block);
               body.flush();
@@ -160,7 +168,6 @@ public class TestTHttpClient {
             // the client stopped reading
           }
         });
-    server.start();
   }
 
   @AfterEach
@@ -341,6 +348,62 @@ public class TestTHttpClient {
         byte[] reply = new byte[MAX_MESSAGE_SIZE];
         assertEquals(MAX_MESSAGE_SIZE, transport.readAll(reply, 0, reply.length));
       }
+    }
+  }
+
+  private static TTransportException flushFailsQuickly(THttpClient transport)
+      throws TTransportException {
+    transport.write(REQUEST);
+    return assertTimeoutPreemptively(
+        Duration.ofSeconds(10), () -> assertThrows(TTransportException.class, transport::flush));
+  }
+
+  @Test
+  public void testErrorReplyIsNotReadToItsEnd() throws Exception {
+    try (CloseableHttpClient client = clientWithoutContentCompression()) {
+      TTransportException e = flushFailsQuickly(boundedTransport(client, "/endless-error", 0));
+      assertEquals("HTTP Response code: 500", e.getCause().getMessage());
+    }
+  }
+
+  @Test
+  public void testCompressedErrorReplyIsNotReadToItsEnd() throws Exception {
+    try (CloseableHttpClient client = HttpClients.createDefault()) {
+      TTransportException e = flushFailsQuickly(boundedTransport(client, "/endless-error-gzip", 0));
+      assertEquals("HTTP Response code: 500", e.getCause().getMessage());
+    }
+  }
+
+  @Test
+  public void testErrorRepliesLeaveNoConnectionLeased() throws Exception {
+    PoolingHttpClientConnectionManager pool =
+        PoolingHttpClientConnectionManagerBuilder.create()
+            .setMaxConnTotal(1)
+            .setMaxConnPerRoute(1)
+            .build();
+    try (CloseableHttpClient client = HttpClients.custom().setConnectionManager(pool).build()) {
+      for (int i = 0; i < 3; i++) {
+        flushFailsQuickly(boundedTransport(client, "/endless-error-gzip", 0));
+      }
+      assertEquals(0, pool.getTotalStats().getLeased());
+      THttpClient transport = transport(client);
+      assertTimeoutPreemptively(
+          Duration.ofSeconds(10), () -> assertArrayEquals(REPLY, roundTrip(transport)));
+    }
+  }
+
+  @Test
+  public void testShortErrorReplyKeepsTheConnection() throws Exception {
+    PoolingHttpClientConnectionManager pool =
+        PoolingHttpClientConnectionManagerBuilder.create()
+            .setMaxConnTotal(1)
+            .setMaxConnPerRoute(1)
+            .build();
+    try (CloseableHttpClient client = HttpClients.custom().setConnectionManager(pool).build()) {
+      TTransportException e = flushFailsQuickly(boundedTransport(client, "/short-error", 0));
+      assertEquals("HTTP Response code: 500", e.getCause().getMessage());
+      assertEquals(0, pool.getTotalStats().getLeased());
+      assertEquals(1, pool.getTotalStats().getAvailable());
     }
   }
 }

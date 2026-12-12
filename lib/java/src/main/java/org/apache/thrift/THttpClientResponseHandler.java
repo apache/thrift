@@ -27,7 +27,9 @@ public class THttpClientResponseHandler implements HttpClientResponseHandler<Inp
    *
    * @param maxResponseSize the largest response body, in bytes after any content decoding, that is
    *     read into memory. A larger one fails with an {@link IOException} caused by a {@link
-   *     TTransportException} of type {@link TTransportException#MESSAGE_SIZE_LIMIT}.
+   *     TTransportException} of type {@link TTransportException#MESSAGE_SIZE_LIMIT}. Without an
+   *     action to drop the connection with, a larger response whose content is decoded, such as one
+   *     with Content-Encoding: gzip, is still read to its end when its stream is closed.
    */
   public THttpClientResponseHandler(long maxResponseSize) {
     this(maxResponseSize, null);
@@ -35,13 +37,14 @@ public class THttpClientResponseHandler implements HttpClientResponseHandler<Inp
 
   /**
    * Creates a handler that accepts responses up to the given size and drops the connection of a
-   * larger one with the given action.
+   * larger one, whatever its status, with the given action.
    *
    * @param maxResponseSize the largest response body, in bytes after any content decoding, that is
    *     read into memory
-   * @param abortConnection run when a response is refused, before its content stream is closed, so
-   *     that the close does not read the rest of the response; for example {@code
-   *     HttpUriRequestBase::abort} of the request. May be null.
+   * @param abortConnection run when a response, or the body of a reply with a status other than
+   *     200, is larger than the maximum, before its content stream is closed, so that the close
+   *     does not read the rest of it; for example {@code HttpUriRequestBase::abort} of the request.
+   *     May be null.
    */
   public THttpClientResponseHandler(long maxResponseSize, Runnable abortConnection) {
     this.maxResponseSize = maxResponseSize;
@@ -54,20 +57,18 @@ public class THttpClientResponseHandler implements HttpClientResponseHandler<Inp
     try (InputStream is = response.getEntity().getContent()) {
       int responseCode = response.getCode();
       if (responseCode != HttpStatus.SC_OK) {
+        // An error reply is read up to the maximum, so that a short one leaves the connection for
+        // reuse; closing the stream of a longer one would read it to its end.
+        if (!skipToEnd(is)) {
+          dropConnection(is);
+        }
         throw new IOException("HTTP Response code: " + responseCode);
       }
       long contentLength = response.getEntity().getContentLength();
       byte[] readByteArray = contentLength > maxResponseSize ? null : readIntoByteArray(is);
       if (readByteArray == null) {
         // Closing the stream reads the rest of the response, so the connection is dropped first.
-        // A decoding stream, such as the one for Content-Encoding: gzip, hides the connection's
-        // stream, which only the request can abort then.
-        if (abortConnection != null) {
-          abortConnection.run();
-        }
-        if (is instanceof EofSensorInputStream) {
-          ((EofSensorInputStream) is).abort();
-        }
+        dropConnection(is);
         throw new IOException(
             new TTransportException(
                 TTransportException.MESSAGE_SIZE_LIMIT,
@@ -84,6 +85,40 @@ public class THttpClientResponseHandler implements HttpClientResponseHandler<Inp
     } catch (IOException ioe) {
       throw ioe;
     }
+  }
+
+  /**
+   * Drops the connection of a response whose body is not read to its end, so that closing the
+   * content stream does not read the rest of it. A decoding stream, such as the one for
+   * Content-Encoding: gzip, hides the connection's stream, which only the request can abort then.
+   */
+  private void dropConnection(InputStream is) throws IOException {
+    if (abortConnection != null) {
+      abortConnection.run();
+    }
+    if (is instanceof EofSensorInputStream) {
+      ((EofSensorInputStream) is).abort();
+    }
+  }
+
+  /**
+   * Reads and discards the rest of a stream, up to the maximum response size.
+   *
+   * @param is input stream
+   * @return true when the stream ended within the maximum response size
+   * @throws IOException when exception during read
+   */
+  private boolean skipToEnd(InputStream is) throws IOException {
+    byte[] buf = new byte[1024];
+    long total = 0;
+    int len;
+    while ((len = is.read(buf)) != -1) {
+      total += len;
+      if (total > maxResponseSize) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /**
