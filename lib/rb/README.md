@@ -254,6 +254,25 @@ Rust and C# bindings do. `validate`, `read` and `write` no longer raise
 `Invalid value of field ...!`. To reject values your code does not know, check
 `MyEnum::VALID_VALUES.include?(value)` yourself.
 
+`Thrift::SSLServerSocket` now performs TLS handshakes in one background thread
+that drives them all without blocking, so a client that is slow to complete its
+handshake no longer delays the others. `accept` still returns a transport whose
+handshake has finished, or raises the error of one that failed. `to_io` now
+returns an IO that is readable while `accept` has a result to return, instead of
+the listening `TCPServer`; use `handle.to_io` to reach the listening socket, for
+example to read its port. At most `max_handshakes` connections (default 64) are
+held at a time, counting handshakes in progress and finished ones not yet
+returned by `accept`; further connections wait in the listen backlog.
+
+`listen` now raises `IOError` if the socket is already listening. Connections
+use the context the socket listened with; one assigned with `ssl_context=`
+takes effect at the next `listen`. `close` now waits for a lock, so a signal
+trap cannot call it: call `shutdown(timeout, false)` on the server instead, as
+described under Stopping a server. If the listening socket is closed directly
+rather than through `close`, `accept` returns the connections that had already
+finished their handshake, then raises `IOError`, and the port can stay bound
+for up to a second.
+
 ### 0.25.0
 
 Ruby 2.7 support has been removed because the runtime reached end of life on
