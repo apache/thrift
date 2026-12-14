@@ -27,17 +27,23 @@ require "bundler/gem_tasks"
 THRIFT = ENV.fetch("THRIFT", "../../compiler/cpp/thrift")
 
 task default: [:gem]
-task spec: [:'gen-rb', :build_ext, :realspec, :flatspec]
+task spec: [:'gen-rb', :build_ext, :realspec, :flatspec, :zeitwerkspec]
 
 RSpec::Core::RakeTask.new(:realspec) do |t|
   # flat_spec.rb loads a second, un-namespaced copy of the same IDL; sharing a
   # process with namespaced_spec.rb redefines its constants (THRIFT-3384).
-  t.exclude_pattern = "spec/flat_spec.rb"
+  # Zeitwerk needs to manage Thrift::Test without spec_helper's debug fixtures.
+  t.exclude_pattern = "spec/{flat,zeitwerk}_spec.rb"
   t.rspec_opts = ["--color", "--format d"]
 end
 
 RSpec::Core::RakeTask.new(:flatspec) do |t|
   t.pattern = "spec/flat_spec.rb"
+  t.rspec_opts = ["--color", "--format d"]
+end
+
+RSpec::Core::RakeTask.new(:zeitwerkspec) do |t|
+  t.pattern = "spec/zeitwerk_spec.rb"
   t.rspec_opts = ["--color", "--format d"]
 end
 
@@ -55,7 +61,7 @@ ensure
 end
 
 desc "Compile the .thrift files for the specs"
-task 'gen-rb': [:'gen-rb:spec', :'gen-rb:namespaced_spec', :'gen-rb:flat_spec', :'gen-rb:benchmark', :'gen-rb:debug_proto', :'gen-rb:constants_demo', :'gen-rb:fuzz']
+task 'gen-rb': [:'gen-rb:spec', :'gen-rb:namespaced_spec', :'gen-rb:zeitwerk_spec', :'gen-rb:flat_spec', :'gen-rb:benchmark', :'gen-rb:debug_proto', :'gen-rb:constants_demo', :'gen-rb:fuzz']
 namespace :'gen-rb' do
   task :'spec' do
     dir = File.dirname(__FILE__) + "/spec"
@@ -67,6 +73,13 @@ namespace :'gen-rb' do
     sh THRIFT, "--gen", "rb:namespaced", "--recurse", "-o", dir, "#{dir}/ThriftNamespacedSpec.thrift"
     sh THRIFT, "--gen", "rb:namespaced", "--recurse", "-o", dir, "#{dir}/BaseService.thrift"
     sh THRIFT, "--gen", "rb:namespaced", "--recurse", "-o", dir, "#{dir}/ExtendedService.thrift"
+  end
+
+  task :'zeitwerk_spec' do
+    dir = File.join(__dir__, "spec/gen-rb/zeitwerk")
+    FileUtils.rm_rf(dir)
+    FileUtils.mkdir_p(dir)
+    sh THRIFT, "--gen", "rb:zeitwerk", "--recurse", "-out", dir, "spec/zeitwerk.thrift"
   end
 
   task :'flat_spec' do
