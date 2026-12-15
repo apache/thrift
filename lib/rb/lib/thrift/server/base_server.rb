@@ -52,6 +52,7 @@ module Thrift
       # locking a mutex, taking the token is safe even in a signal trap.
       @shutdown_token = (Queue.new << true).close
       @connections = {}
+      @reading = {}
       @lock = Mutex.new
       @drained = ConditionVariable.new
     end
@@ -103,8 +104,9 @@ module Thrift
       deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout if timeout > 0
       @lock.synchronize do
         @server_transport.close
-        # Wake idle readers without preventing a running call from replying.
-        @connections.each_key { |client| shutdown_socket(client, :RD) }
+        # On macOS, data arriving after shutdown(:RD) resets the connection.
+        # Wake only readers, leaving running calls free to send their replies.
+        @reading.each_key { |client| shutdown_socket(client, :RD) }
         # The handler calling shutdown can only finish after we return.
         own = @connections.value?(Thread.current) ? 1 : 0
         while @connections.size > own
@@ -116,7 +118,8 @@ module Thrift
         @connections.each do |client, thread|
           next if thread == Thread.current
 
-          shutdown_socket(client, :RDWR)
+          # macOS rejects :RDWR if we already shut down the read side.
+          shutdown_socket(client, @reading.key?(client) ? :WR : :RDWR)
           thread&.kill unless thread == @serve_thread
         end
       end
@@ -128,6 +131,13 @@ module Thrift
         return if stopping?
 
         @connections[client] = Thread.current
+        if client.is_a?(Thrift::Socket) && client.method(:read).owner == Thrift::Socket
+          client.on_read = ->(reading) { track_read(client, reading) }
+        else
+          # Other transports, including Socket subclasses with their own read,
+          # only have to provide to_io to wake a reader.
+          @reading[client] = true
+        end
       end
       loop do
         break if stopping?
@@ -136,6 +146,20 @@ module Thrift
       end
     rescue Thrift::TransportException, Thrift::ProtocolException
       # The client hung up or sent an invalid message.
+    end
+
+    # Check both sides of the read: shutdown can start before we block or
+    # while the socket returns data. In either case, don't dispatch the call.
+    def track_read(client, reading)
+      @lock.synchronize do
+        raise TransportException.new(TransportException::END_OF_FILE, "Server is shutting down") if stopping?
+
+        if reading
+          @reading[client] = true
+        else
+          @reading.delete(client)
+        end
+      end
     end
 
     def close_client(client, trans)
@@ -150,6 +174,8 @@ module Thrift
       Thread.handle_interrupt(Object => :never) do
         @lock.synchronize do
           @connections.delete(client)
+          @reading.delete(client)
+          client.on_read = nil if client.is_a?(Thrift::Socket)
           @drained.broadcast if stopping? && @connections.size <= 1
         end
       end
