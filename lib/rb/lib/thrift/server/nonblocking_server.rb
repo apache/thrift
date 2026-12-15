@@ -138,15 +138,23 @@ module Thrift
         # An interrupt from another thread, such as a Timeout around shutdown,
         # waits until the discarded frames are accounted for, so that it
         # cannot leave their connections open.
+        stopped = false
         Thread.handle_interrupt(Object => :never) do
           discarded = take_queued_frames
           # Frames the IO thread queues after these wait unstarted until it
           # discards them.
           @num_threads.times { @worker_queue.push [:shutdown] }
-          signal [:shutdown, timeout]
+          begin
+            signal [:shutdown, timeout]
+          rescue IOError
+            # serve has already returned and closed the IO thread down.
+            stopped = true
+          end
           # After the signal, so that closing connections does not delay it.
           discarded.each { |fd| frame_done(fd) }
         end
+        return if stopped
+
         @shutdown_queue.pop
         @signal_pipes[0].close
         @signal_pipes[1].close
