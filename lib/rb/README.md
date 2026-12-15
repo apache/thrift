@@ -128,6 +128,17 @@ the server transport accepted and shut down that socket. `Thrift::Socket`,
 transport whose clients do not provide it cannot be stopped this way:
 `shutdown` raises `NoMethodError`.
 
+If you subclass `Thrift::Socket`, don't override `read`. The servers watch
+`Thrift::Socket#read` to tell connections waiting for a request from those
+running a call, and stop reading only from the waiting ones. To change how a
+connection is read, wrap the socket in a transport from your
+`transport_factory` instead.
+
+When the servers can't tell, as with a subclass that overrides `read` or a
+client transport that isn't a `Thrift::Socket`, they stop reading from every
+connection. A request that arrives just as the server stops may still run, and
+on macOS a running call loses its reply if the client sends anything more.
+
 ## Rack HTTP Endpoint
 
 Ruby HTTP transport can be mounted as a Rack application, so applications can

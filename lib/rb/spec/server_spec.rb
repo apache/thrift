@@ -984,6 +984,65 @@ describe "Server" do
       @clients.each(&:close)
     end
 
+    it "drops a request if shutdown starts before the socket read returns" do
+      read = Queue.new
+      resume = Queue.new
+      allow(@server_transport).to receive(:accept).and_wrap_original do |accept|
+        accept.call.tap do |socket|
+          allow(socket.handle).to receive(:read_nonblock).and_wrap_original do |receive, size|
+            receive.call(size).tap do
+              read << true
+              resume.pop
+            end
+          end
+        end
+      end
+      server = Thrift::SimpleServer.new(@processor, @server_transport, @transport_factory)
+      thread, port = start_server(server)
+      client = connect(port)
+      client.write("ping")
+      Timeout.timeout(2) { read.pop }
+
+      stop = server.shutdown(0, false)
+      Timeout.timeout(2) { sleep 0.01 until @server_transport.closed? }
+      @release << :reply
+      resume << true
+
+      expect_serve_returned(thread)
+      expect(@handled).to be_empty
+      expect_closed_by_server(client)
+      expect(stop.join(2)).to equal(stop)
+    end
+
+    it "lets a call from the read buffer reply even if the client sends more data" do
+      skip unless defined?(UNIXSocket)
+
+      # On Linux a write to a UNIX socket whose peer shut down reads fails
+      # with EPIPE. Queue both requests before the first read fills the buffer.
+      client, peer = UNIXSocket.pair
+      @clients.push(client, peer)
+      socket = Thrift::UNIXSocket.new(nil)
+      socket.handle = peer
+      allow(@server_transport).to receive(:accept).and_return(socket)
+      client.write("pingping")
+      server = Thrift::SimpleServer.new(@processor, @server_transport, @transport_factory)
+      thread, = start_server(server)
+      @release << :reply
+      2.times { Timeout.timeout(2) { @handled.pop } }
+      expect(Timeout.timeout(2) { client.read(4) }).to eq("pong")
+
+      stop = server.shutdown(0, false)
+      Timeout.timeout(2) { sleep 0.01 until @server_transport.closed? }
+      client.write("ping")
+      @release << :reply
+
+      expect(Timeout.timeout(2) { client.read(4) }).to eq("pong")
+      expect_closed_by_server(client)
+      expect_serve_returned(thread)
+      expect(stop.join(2)).to equal(stop)
+      expect(@handled).to be_empty
+    end
+
     it "waits for the threaded connection to finish closing" do
       closing = Queue.new
       release = Queue.new
@@ -1122,6 +1181,34 @@ describe "Server" do
           expect_serve_returned(server_thread)
           expect(handler.join(2)).to equal(handler) unless handler == server_thread
           expect(@log.string).not_to include("ERROR")
+        end
+
+        it "closes an idle connection whose socket class reads by itself" do
+          reads = Queue.new
+          socket_class = Class.new(Thrift::Socket) do
+            define_method(:read) do |sz|
+              reads << true
+              @handle.readpartial(sz)
+            rescue EOFError
+              raise Thrift::TransportException.new(Thrift::TransportException::END_OF_FILE)
+            end
+          end
+          allow(@server_transport).to receive(:accept).and_wrap_original do |accept|
+            socket_class.new.tap { |socket| socket.handle = accept.call.handle }
+          end
+          server_thread, port = start_server(server)
+          client = connect(port)
+          client.write("ping")
+          Timeout.timeout(2) { @handled.pop }
+          @release << :reply
+          expect(Timeout.timeout(2) { client.read(4) }).to eq("pong")
+          # The handler has started reading the next request.
+          2.times { Timeout.timeout(2) { reads.pop } }
+
+          Timeout.timeout(2) { server.shutdown(0) }
+
+          expect_closed_by_server(client)
+          expect_serve_returned(server_thread)
         end
 
         it "cuts off a call still running after the timeout" do

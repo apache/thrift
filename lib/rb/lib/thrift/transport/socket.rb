@@ -32,6 +32,7 @@ module Thrift
     end
 
     attr_accessor :handle, :timeout
+    attr_writer :on_read # :nodoc:
 
     def open
       raise TransportException.new(TransportException::ALREADY_OPEN, "Socket already open") if open?
@@ -78,6 +79,7 @@ module Thrift
     def read(sz)
       raise TransportException.new(TransportException::NOT_OPEN, "closed stream") unless open?
 
+      @on_read&.call(true)
       begin
         if @timeout.nil? || @timeout == 0
           data = @handle.readpartial(sz)
@@ -102,6 +104,7 @@ module Thrift
       if data.nil? || data.length == 0
         raise TransportException.new(TransportException::UNKNOWN, "Socket: Could not read #{sz} bytes from #{@desc}")
       end
+      @on_read&.call(false)
       data
     end
 
