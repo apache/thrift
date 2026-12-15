@@ -284,6 +284,16 @@ rather than through `close`, `accept` returns the connections that had already
 finished their handshake, then raises `IOError`, and the port can stay bound
 for up to a second.
 
+`Thrift::HTTPClientTransport` now raises `Thrift::TransportException::SIZE_LIMIT` for a
+response body larger than `max_response_size`, and stops reading it. The option defaults to
+`Thrift::HTTPClientTransport::DEFAULT_MAX_RESPONSE_SIZE` (16,384,000 bytes, the default
+frame and string size limit); pass a higher value, as in
+`HTTPClientTransport.new(url, max_response_size: 64_000_000)`, for larger responses. When
+`Net::HTTP` chose the `Accept-Encoding` header, as it does unless `add_headers` sets one, a
+gzip or deflate response is still inflated, and the limit counts the inflated body. Bytes
+sent after the end of the compressed data count too. Other responses, including partial
+ones with a `Content-Range`, are counted as received.
+
 ### 0.25.0
 
 Ruby 2.7 support has been removed because the runtime reached end of life on
@@ -492,6 +502,9 @@ best-effort, not guaranteed.
 - `Thrift::ZlibTransport` works with the zlib transports of the other Thrift
   libraries. A message may decompress to at most 16,384,000 bytes by default;
   pass `max_decompressed_size:` to change it.
+- `Thrift::HTTPClientTransport` rejects a response body larger than 16,384,000
+  bytes by default, counting an inflated gzip or deflate body after inflating
+  it; pass `max_response_size:` to change the limit.
 - HTTPS client transport and `Thrift::SSLSocket` verify peers by default.
   When no SSL context is provided, `Thrift::SSLSocket` creates one with peer
   verification and the system certificate store. Thrift passes a supplied

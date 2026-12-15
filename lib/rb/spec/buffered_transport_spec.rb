@@ -212,7 +212,13 @@ describe Thrift::BufferedTransport do
     buffered.write("gh")
     http = double("HTTP", :use_ssl= => nil)
     expect(Net::HTTP).to receive(:new).with("localhost", 80).and_return(http)
-    expect(http).to receive(:post).with("/service", "abcdefgh", anything).and_return(double("Response", code: "200", body: ""))
+    response = double("Response", code: "200", content_length: 0)
+    allow(response).to receive(:[]).with("content-encoding").and_return(nil)
+    allow(response).to receive(:read_body)
+    expect(http).to receive(:request) do |request, &block|
+      expect(request.body).to eq("abcdefgh")
+      block.call(response)
+    end
     buffered.flush
   end
 
