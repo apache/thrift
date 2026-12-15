@@ -108,6 +108,16 @@ describe "NonblockingServer" do
     expect(server.serve).to be_nil
   end
 
+  it "shuts down after serve has returned because its transport was closed" do
+    transport = Thrift::ServerSocket.new("localhost", 0)
+    server = Thrift::NonblockingServer.new(nil, transport, nil, nil, 1, Logger.new(nil))
+    serve = Thread.new { server.serve }
+    Thread.pass until server.instance_variable_get(:@io_manager)
+    transport.close
+    expect(serve.join(5)).not_to be_nil
+    expect(Timeout.timeout(5) { server.shutdown(1) }).to be_nil
+  end
+
   describe Thrift::NonblockingServer do
     before(:each) do
       @port = available_port
