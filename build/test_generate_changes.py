@@ -371,6 +371,29 @@ class CleanSubjectTests(unittest.TestCase):
             "Fix the build",
         )
 
+    def test_author_trailer_before_client_trailer_is_stripped(self):
+        self.assertEqual(
+            gc.clean_subject(
+                "THRIFT-1: Fix the build Author: A. Contributor Client: cpp"
+            ),
+            "Fix the build",
+        )
+
+
+class ClientTrailerTests(unittest.TestCase):
+    """A contributor trailer after Client: does not hide the last language."""
+
+    def test_author_trailer_after_client_trailer_is_stripped(self):
+        # Mirrors 0be731cc3 (THRIFT-5932), with a second language.
+        self.assertEqual(
+            gc.extract_client_sections(
+                "THRIFT-1: Fix the build Client: java,cpp"
+                " Author: A. Contributor <a@example.org>",
+                "",
+            ),
+            ["Java", "C++"],
+        )
+
 
 TICKET_6183 = jira_fields(
     "Use the library-wide default frame size in TNonblockingServer",
