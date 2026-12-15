@@ -1611,6 +1611,48 @@ jobs:
             lib/rb/ext/*.so
           retention-days: 3
 
+  lib-ruby-macos:
+    needs: compiler-macos
+    strategy:
+      matrix:
+        os: *macos_versions
+      fail-fast: false
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      BUNDLER_VERSION: 2.2.34
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # lib-ruby covers every version on Linux. macOS tests the newest.
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@78c62f2208e480ce3d5ae4dfd9b9e181acf48b63 # v1.344.0
+        with:
+          ruby-version: "4.0"
+          bundler: Gemfile.lock
+          bundler-cache: true
+          working-directory: lib/rb
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: thrift-compiler-${{ matrix.os }}
+          path: compiler/cpp
+
+      - name: Run thrift-compiler
+        run: |
+          chmod a+x compiler/cpp/thrift
+          compiler/cpp/thrift -version
+
+      - name: Build the native extension
+        working-directory: lib/rb
+        run: bundle exec rake build_ext
+
+      - name: Run the specs
+        working-directory: lib/rb
+        run: bundle exec rake spec
+
   lib-erl:
     needs: compiler
     runs-on: ubuntu-24.04
