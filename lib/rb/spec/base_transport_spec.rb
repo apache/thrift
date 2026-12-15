@@ -996,6 +996,9 @@ describe "BaseTransport" do
           expect { transport.read_all(1) }.to raise_error(eof_error)
           [transport, reference]
         end.value
+        # Ruby scans the machine stack conservatively, and a stale copy of the
+        # buffer's address there can keep it alive through one collection.
+        GC.start
         GC.start
         expect(input_storage(transport)).to be_empty
         expect(reference.weakref_alive?).to be_falsey
