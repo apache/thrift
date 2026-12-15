@@ -313,8 +313,8 @@ def extract_client_sections(subject, body):
     if not m:
         return []
     raw = m.group(1)
-    # Strip optional "Patch: Name" / "Autor: Name" suffixes
-    raw = re.split(r'\s+(?:Patch|Autor):', raw, maxsplit=1)[0]
+    # Strip optional "Patch: Name" / "Author: Name" / "Autor: Name" suffixes
+    raw = re.split(r'\s+(?:Patch|Author|Autor):', raw, maxsplit=1)[0]
     langs = [t.strip().lower() for t in raw.split(",")]
     return [CLIENT_SECTION_MAP[l] for l in langs if l in CLIENT_SECTION_MAP]
 
@@ -333,7 +333,7 @@ def clean_subject(subject):
     subject = re.sub(r'\s+Client:\s*\S.*$', '', subject, flags=re.IGNORECASE)
     # ... and the contributor trailers extract_client_sections() strips, also
     # when they precede the Client: trailer
-    subject = re.sub(r'\s+(?:Patch|Autor):.*$', '', subject)  # codespell:ignore
+    subject = re.sub(r'\s+(?:Patch|Author|Autor):.*$', '', subject)  # codespell:ignore
     # Strip trailing PR reference " (#NNN)"
     subject = re.sub(r'\s+\(#\d+\)\s*$', '', subject)
     return subject.strip()
