@@ -21,8 +21,69 @@
 require "spec_helper"
 require "timeout"
 require "weakref"
+require "zlib"
 
 describe "Thrift::HTTPClientTransport" do
+  DEFAULT_HEADERS = {"Content-Type" => "application/x-thrift"}.freeze
+
+  # Expects one POST on http and answers it with a response whose body
+  # arrives in chunks, as Net::HTTP#read_body yields it.
+  def expect_post(http, path, body, headers = DEFAULT_HEADERS, code: "200", chunks: [])
+    response = instance_double(Net::HTTPResponse, code: code, content_length: nil)
+    allow(response).to receive(:[]).with("content-encoding").and_return(nil)
+    allow(response).to receive(:read_body) { |&block| chunks.each(&block) }
+    expect(http).to receive(:request) do |request, &block|
+      expect(request).to be_a(Net::HTTP::Post)
+      expect(request.path).to eq(path)
+      expect(request.body).to(body.is_a?(String) ? eq(body) : body)
+      expected = headers.to_h { |key, value| [key.downcase, [value]] }
+      expect(request.to_hash.slice(*expected.keys)).to eq(expected)
+      block.call(response)
+      response
+    end
+    response
+  end
+
+  # Answers one request on a local socket with the raw response and returns
+  # the listener and a thread whose value is the request headers. With hold,
+  # the server keeps the connection open until the client closes it. With tls,
+  # it serves HTTPS with the certificate in test/keys.
+  def serve_once(response, hold: false, tls: false)
+    listener = TCPServer.new("127.0.0.1", 0)
+    if tls
+      context = OpenSSL::SSL::SSLContext.new
+      context.cert = OpenSSL::X509::Certificate.new(File.read(File.join(ssl_keys_dir, "server.crt")))
+      context.key = OpenSSL::PKey::RSA.new(File.read(File.join(ssl_keys_dir, "server.key")))
+    end
+    server = Thread.new do
+      socket = listener.accept
+      begin
+        if tls
+          socket = OpenSSL::SSL::SSLSocket.new(socket, context)
+          socket.sync_close = true
+          socket.accept
+        end
+        socket.gets
+        headers = {}
+        while (line = socket.gets) && line != "\r\n"
+          key, value = line.split(":", 2)
+          headers[key.downcase] = value.strip
+        end
+        socket.read(headers.fetch("content-length", "0").to_i)
+        socket.write(response)
+        socket.read if hold
+        headers
+      ensure
+        socket.close
+      end
+    end
+    [listener, server]
+  end
+
+  def ssl_keys_dir
+    File.expand_path("../../../test/keys", __dir__)
+  end
+
   describe Thrift::HTTPClientTransport do
     before(:each) do
       @client = Thrift::HTTPClientTransport.new("http://my.domain.com/path/to/service?param=value")
@@ -99,12 +160,7 @@ describe "Thrift::HTTPClientTransport" do
       expect(Net::HTTP).to receive(:new).with("my.domain.com", 80) do
         double("Net::HTTP").tap do |http|
           expect(http).to receive(:use_ssl=).with(false)
-          expect(http).to receive(:post).with("/path/to/service?param=value", "a test frame", {"Content-Type"=>"application/x-thrift"}) do
-            double("Net::HTTPOK").tap do |response|
-              expect(response).to receive(:body).and_return "data"
-              expect(response).to receive(:code).and_return "200"
-            end
-          end
+          expect_post(http, "/path/to/service?param=value", "a test frame", chunks: ["da", "ta"])
         end
       end
       @client.flush
@@ -116,11 +172,9 @@ describe "Thrift::HTTPClientTransport" do
         client = Thrift::HTTPClientTransport.new("http://my.domain.com/service")
         client.write("request")
         http = instance_double(Net::HTTP)
-        response = instance_double(Net::HTTPResponse, code: status, body: body)
-
         expect(Net::HTTP).to receive(:new).with("my.domain.com", 80).and_return(http)
         expect(http).to receive(:use_ssl=).with(false)
-        expect(http).to receive(:post).with("/service", "request", {"Content-Type" => "application/x-thrift"}).and_return(response)
+        expect_post(http, "/service", "request", code: status, chunks: [body].compact)
 
         expect { client.flush }.not_to raise_error
         expect { client.read_all(1) }.to raise_error(Thrift::TransportException) do |error|
@@ -135,11 +189,9 @@ describe "Thrift::HTTPClientTransport" do
         transport = Thrift::HTTPClientTransport.new("http://my.domain.com/service")
         client = SpecNamespace::NonblockingService::Client.new(Thrift::BinaryProtocol.new(transport))
         http = instance_double(Net::HTTP)
-        response = instance_double(Net::HTTPResponse, code: status, body: body)
-
         expect(Net::HTTP).to receive(:new).with("my.domain.com", 80).and_return(http)
         expect(http).to receive(:use_ssl=).with(false)
-        expect(http).to receive(:post).with("/service", kind_of(String), {"Content-Type" => "application/x-thrift"}).and_return(response)
+        expect_post(http, "/service", be_a(String), code: status, chunks: [body].compact)
 
         expect { client.shutdown }.not_to raise_error
       end
@@ -149,12 +201,11 @@ describe "Thrift::HTTPClientTransport" do
       client = Thrift::HTTPClientTransport.new("https://user:secret@my.domain.com/service?token=secret")
       client.write("request")
       http = instance_double(Net::HTTP)
-      response = instance_double(Net::HTTPNoContent, code: "204", body: nil)
 
       expect(Net::HTTP).to receive(:new).with("my.domain.com", 443).and_return(http)
       expect(http).to receive(:use_ssl=).with(true)
       expect(http).to receive(:verify_mode=).with(OpenSSL::SSL::VERIFY_PEER)
-      expect(http).to receive(:post).with("/service?token=secret", "request", {"Content-Type" => "application/x-thrift"}).and_return(response)
+      expect_post(http, "/service?token=secret", "request", code: "204")
 
       expect { client.flush }.not_to raise_error
       expect { client.read_all(1) }.to raise_error(Thrift::TransportException) do |error|
@@ -165,18 +216,13 @@ describe "Thrift::HTTPClientTransport" do
     it "should send custom headers if defined" do
       @client.write "test"
       custom_headers = {"Cookie" => "Foo"}
-      headers = {"Content-Type"=>"application/x-thrift"}.merge(custom_headers)
+      headers = DEFAULT_HEADERS.merge(custom_headers)
 
       @client.add_headers(custom_headers)
       expect(Net::HTTP).to receive(:new).with("my.domain.com", 80) do
         double("Net::HTTP").tap do |http|
           expect(http).to receive(:use_ssl=).with(false)
-          expect(http).to receive(:post).with("/path/to/service?param=value", "test", headers) do
-            double("Net::HTTPOK").tap do |response|
-              expect(response).to receive(:body).and_return "data"
-              expect(response).to receive(:code).and_return "200"
-            end
-          end
+          expect_post(http, "/path/to/service?param=value", "test", headers, chunks: ["data"])
         end
       end
       @client.flush
@@ -188,7 +234,7 @@ describe "Thrift::HTTPClientTransport" do
       expect(Net::HTTP).to receive(:new).with("my.domain.com", 80) do
         double("Net::HTTP").tap do |http|
           expect(http).to receive(:use_ssl=).with(false)
-          expect(http).to receive(:post).with("/path/to/service?param=value", "test", {"Content-Type"=>"application/x-thrift"}) { raise Net::ReadTimeout }
+          expect(http).to receive(:request).with(kind_of(Net::HTTP::Post)) { raise Net::ReadTimeout }
         end
       end
 
@@ -202,12 +248,8 @@ describe "Thrift::HTTPClientTransport" do
       expect(Net::HTTP).to receive(:new).with("my.domain.com", 80) do
         double("Net::HTTP").tap do |http|
           expect(http).to receive(:use_ssl=).with(false)
-          expect(http).to receive(:post).with("/path/to/service?param=value", "test", {"Content-Type"=>"application/x-thrift"}) do
-            double("Net::HTTPOK").tap do |response|
-              expect(response).not_to receive(:body)
-              expect(response).to receive(:code).at_least(:once).and_return "503"
-            end
-          end
+          response = expect_post(http, "/path/to/service?param=value", "test", code: "503", chunks: ["error page"])
+          expect(response).not_to receive(:read_body)
         end
       end
 
@@ -218,12 +260,11 @@ describe "Thrift::HTTPClientTransport" do
       client = Thrift::HTTPClientTransport.new("https://user:secret@my.domain.com/path/to/service?token=secret")
       client.write "test"
       http = double("Net::HTTP")
-      response = double("HTTP response", code: "503")
 
       expect(Net::HTTP).to receive(:new).with("my.domain.com", 443).and_return(http)
       expect(http).to receive(:use_ssl=).with(true)
       expect(http).to receive(:verify_mode=).with(OpenSSL::SSL::VERIFY_PEER)
-      expect(http).to receive(:post).with("/path/to/service?token=secret", "test", {"Content-Type" => "application/x-thrift"}).and_return(response)
+      expect_post(http, "/path/to/service?token=secret", "test", code: "503")
 
       expect { client.flush }.to raise_error(Thrift::TransportException) do |error|
         expect(error.message).to include("https(my.domain.com:443/path/to/service)")
@@ -247,15 +288,7 @@ describe "Thrift::HTTPClientTransport" do
         double("Net::HTTP").tap do |http|
           expect(http).to receive(:use_ssl=).with(true)
           expect(http).to receive(:verify_mode=).with(OpenSSL::SSL::VERIFY_PEER)
-          expect(http).to receive(:post).with(
-            @service_path, "test",
-            {"Content-Type" => "application/x-thrift"},
-          ) do
-            double("Net::HTTPOK").tap do |response|
-              expect(response).to receive(:body).and_return "data"
-              expect(response).to receive(:code).and_return "200"
-            end
-          end
+          expect_post(http, @service_path, "test", chunks: ["data"])
         end
       end
       client.flush
@@ -270,15 +303,7 @@ describe "Thrift::HTTPClientTransport" do
         double("Net::HTTP").tap do |http|
           expect(http).to receive(:use_ssl=).with(true)
           expect(http).to receive(:verify_mode=).with(OpenSSL::SSL::VERIFY_NONE)
-          expect(http).to receive(:post).with(
-            @service_path, "test",
-            {"Content-Type" => "application/x-thrift"},
-          ) do
-            double("Net::HTTPOK").tap do |response|
-              expect(response).to receive(:body).and_return "data"
-              expect(response).to receive(:code).and_return "200"
-            end
-          end
+          expect_post(http, @service_path, "test", chunks: ["data"])
         end
       end
       client.flush
@@ -294,19 +319,240 @@ describe "Thrift::HTTPClientTransport" do
           expect(http).to receive(:use_ssl=).with(true)
           expect(http).to receive(:verify_mode=).with(OpenSSL::SSL::VERIFY_PEER)
           expect(http).to receive(:ca_file=).with("/path/to/ca.pem")
-          expect(http).to receive(:post).with(
-            @service_path, "test",
-            {"Content-Type" => "application/x-thrift"},
-          ) do
-            double("Net::HTTPOK").tap do |response|
-              expect(response).to receive(:body).and_return "data"
-              expect(response).to receive(:code).and_return "200"
-            end
-          end
+          expect_post(http, @service_path, "test", chunks: ["data"])
         end
       end
       client.flush
       expect(client.read(4)).to eq("data")
+    end
+  end
+
+  context "response size and encoding" do
+    def post(url, **opts)
+      transport = Thrift::HTTPClientTransport.new(url, opts)
+      transport.write("request")
+      transport.flush
+      transport
+    end
+
+    it "accepts a response of exactly max_response_size bytes" do
+      listener, server = serve_once("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n#{"x" * 1024}")
+      Timeout.timeout(10) do
+        transport = post("http://127.0.0.1:#{listener.addr[1]}/", max_response_size: 1024)
+
+        expect(transport.read_all(1024)).to eq("x" * 1024)
+        server.value
+      end
+    ensure
+      server.kill.join if server && server.alive?
+      listener.close if listener
+    end
+
+    it "raises once a response without Content-Length passes max_response_size" do
+      listener, server = serve_once("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n#{"x" * 1025}")
+      Timeout.timeout(10) do
+        transport = Thrift::HTTPClientTransport.new("http://127.0.0.1:#{listener.addr[1]}/", max_response_size: 1024)
+        transport.write("request")
+
+        expect { transport.flush }.to raise_error(Thrift::TransportException, "HTTP response larger than the maximum (1024)") do |error|
+          expect(error.type).to eq(Thrift::TransportException::SIZE_LIMIT)
+        end
+        expect(transport.instance_variable_get(:@outbuf)).to be_empty
+        expect { transport.read(1) }.to raise_error(Thrift::TransportException) do |error|
+          expect(error.type).to eq(Thrift::TransportException::END_OF_FILE)
+        end
+      end
+    ensure
+      server.kill.join if server && server.alive?
+      listener.close if listener
+    end
+
+    it "counts every chunk of a response toward max_response_size" do
+      chunk = "x" * 600
+      listener, server = serve_once("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n" \
+                                    "258\r\n#{chunk}\r\n258\r\n#{chunk}\r\n0\r\n\r\n")
+      Timeout.timeout(10) do
+        transport = Thrift::HTTPClientTransport.new("http://127.0.0.1:#{listener.addr[1]}/", max_response_size: 1024)
+        transport.write("request")
+
+        expect { transport.flush }.to raise_error(Thrift::TransportException, "HTTP response larger than the maximum (1024)") do |error|
+          expect(error.type).to eq(Thrift::TransportException::SIZE_LIMIT)
+        end
+      end
+    ensure
+      server.kill.join if server && server.alive?
+      listener.close if listener
+    end
+
+    it "raises promptly when a chunked response passes max_response_size in the middle of a chunk" do
+      [false, true].each do |tls|
+        # The chunk declares 4096 bytes, but the server sends 1025 and holds the connection.
+        listener, server = serve_once("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1000\r\n#{"x" * 1025}", hold: true, tls: tls)
+        begin
+          Timeout.timeout(5) do
+            url = "#{tls ? "https" : "http"}://127.0.0.1:#{listener.addr[1]}/"
+            transport = Thrift::HTTPClientTransport.new(url, max_response_size: 1024, ssl_ca_file: File.join(ssl_keys_dir, "server.crt"))
+            transport.write("request")
+
+            expect { transport.flush }.to raise_error(Thrift::TransportException, "HTTP response larger than the maximum (1024)") do |error|
+              expect(error.type).to eq(Thrift::TransportException::SIZE_LIMIT)
+            end
+            server.value
+          end
+        ensure
+          server.kill.join if server.alive?
+          listener.close
+        end
+      end
+    end
+
+    it "raises before reading a body whose Content-Length passes max_response_size" do
+      # The server sends no body and holds the connection: only the declared length can trigger the error.
+      listener, server = serve_once("HTTP/1.1 200 OK\r\nContent-Length: 16384001\r\n\r\n", hold: true)
+      Timeout.timeout(10) do
+        transport = Thrift::HTTPClientTransport.new("http://127.0.0.1:#{listener.addr[1]}/")
+        transport.write("request")
+
+        expect { transport.flush }.to raise_error(Thrift::TransportException, "HTTP response larger than the maximum (16384000)") do |error|
+          expect(error.type).to eq(Thrift::TransportException::SIZE_LIMIT)
+        end
+        server.value
+      end
+    ensure
+      server.kill.join if server && server.alive?
+      listener.close if listener
+    end
+
+    def expect_size_limit(transport, limit = 1024)
+      expect { transport.flush }.to raise_error(Thrift::TransportException, "HTTP response larger than the maximum (#{limit})") do |error|
+        expect(error.type).to eq(Thrift::TransportException::SIZE_LIMIT)
+      end
+    end
+
+    it "decodes gzip, x-gzip and deflate responses and counts their decoded bytes toward max_response_size" do
+      # Random bytes do not compress, so each body on the wire is larger than the limit.
+      body = Random.new(1).bytes(1024)
+      {"gzip" => Zlib.gzip(body), "x-gzip" => Zlib.gzip(body), "deflate" => Zlib::Deflate.deflate(body)}.each do |encoding, encoded|
+        listener, server = serve_once("HTTP/1.1 200 OK\r\nContent-Encoding: #{encoding}\r\nContent-Length: #{encoded.bytesize}\r\n" \
+                                      "Connection: close\r\n\r\n#{encoded}")
+        begin
+          Timeout.timeout(10) do
+            transport = post("http://127.0.0.1:#{listener.addr[1]}/", max_response_size: 1024)
+
+            expect(encoded.bytesize).to be > 1024
+            expect(server.value["accept-encoding"]).to include("gzip")
+            expect(transport.read_all(1024)).to eq(body)
+          end
+        ensure
+          server.kill.join if server.alive?
+          listener.close
+        end
+      end
+    end
+
+    it "counts the bytes received when Net::HTTP would not decode the response" do
+      gzip = Zlib.gzip(Random.new(1).bytes(1024))
+      [
+        [{"Accept-Encoding" => "gzip"}, "200 OK", ""],
+        [{}, "206 Partial Content", "Content-Range: bytes 0-#{gzip.bytesize - 1}/#{gzip.bytesize}\r\n"],
+      ].each do |headers, status, range|
+        [gzip.bytesize, gzip.bytesize - 1].each do |limit|
+          listener, server = serve_once("HTTP/1.1 #{status}\r\nContent-Encoding: gzip\r\n#{range}Connection: close\r\n\r\n#{gzip}")
+          begin
+            Timeout.timeout(10) do
+              transport = Thrift::HTTPClientTransport.new("http://127.0.0.1:#{listener.addr[1]}/", max_response_size: limit)
+              transport.add_headers(headers)
+              transport.write("request")
+
+              if limit == gzip.bytesize
+                transport.flush
+                expect(transport.read_all(gzip.bytesize)).to eq(gzip.b)
+              else
+                expect_size_limit(transport, limit)
+              end
+            end
+          ensure
+            server.kill.join if server.alive?
+            listener.close
+          end
+        end
+      end
+    end
+
+    it "raises promptly once a gzip response decodes past max_response_size" do
+      big = Zlib.gzip("\0" * 1_000_000)
+      small = Zlib.gzip("x" * 1025)
+      # Each chunk declares a whole gzip body, but the server holds the connection before the stream
+      # ends: after half of a large stream, or after a stream that decodes to 1025 bytes but lacks
+      # its 8-byte trailer, which zlib needs before it hands over such a small amount of output.
+      [[big, big[0, big.bytesize / 2]], [small, small[0...-8]]].each do |whole, sent|
+        response = "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nTransfer-Encoding: chunked\r\n\r\n#{whole.bytesize.to_s(16)}\r\n#{sent}"
+        listener, server = serve_once(response, hold: true)
+        begin
+          Timeout.timeout(5) do
+            transport = Thrift::HTTPClientTransport.new("http://127.0.0.1:#{listener.addr[1]}/", max_response_size: 1024)
+            transport.write("request")
+
+            expect_size_limit(transport)
+            server.value
+          end
+        ensure
+          server.kill.join if server.alive?
+          listener.close
+        end
+      end
+    end
+
+    it "counts bytes after the end of a gzip stream toward max_response_size" do
+      gzip = Zlib.gzip("data")
+      [1020, 1021].each do |extra|
+        [
+          "Content-Length: #{gzip.bytesize + extra}\r\n\r\n#{gzip}#{"x" * extra}",
+          "Transfer-Encoding: chunked\r\n\r\n#{gzip.bytesize.to_s(16)}\r\n#{gzip}\r\n#{extra.to_s(16)}\r\n#{"x" * extra}\r\n0\r\n\r\n",
+        ].each do |rest|
+          listener, server = serve_once("HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nConnection: close\r\n#{rest}")
+          begin
+            Timeout.timeout(10) do
+              transport = Thrift::HTTPClientTransport.new("http://127.0.0.1:#{listener.addr[1]}/", max_response_size: 1024)
+              transport.write("request")
+
+              if extra == 1020
+                transport.flush
+                expect(transport.read_all(4)).to eq("data")
+                expect { transport.read(1) }.to raise_error(Thrift::TransportException)
+              else
+                expect_size_limit(transport)
+              end
+            end
+          ensure
+            server.kill.join if server.alive?
+            listener.close
+          end
+        end
+      end
+    end
+
+    it "returns a binary body when Net::HTTP is configured to set a response body encoding" do
+      skip "Net::HTTP.default_configuration is unavailable" unless Net::HTTP.respond_to?(:default_configuration=)
+      previous = Net::HTTP.default_configuration
+      Net::HTTP.default_configuration = {response_body_encoding: Encoding::UTF_8}
+      listener, server = serve_once("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+      Timeout.timeout(10) do
+        transport = post("http://127.0.0.1:#{listener.addr[1]}/")
+
+        expect(transport.read_all(2)).to eq("ok".b)
+      end
+    ensure
+      Net::HTTP.default_configuration = previous if Net::HTTP.respond_to?(:default_configuration=)
+      server.kill.join if server && server.alive?
+      listener.close if listener
+    end
+
+    it "rejects a max_response_size that is not a positive Integer" do
+      [0, -1, 1.5, nil, "1024"].each do |size|
+        expect { Thrift::HTTPClientTransport.new("http://localhost/", max_response_size: size) }
+          .to raise_error(ArgumentError, /max_response_size/)
+      end
     end
   end
 
