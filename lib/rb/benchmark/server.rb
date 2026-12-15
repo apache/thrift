@@ -78,7 +78,8 @@ module Server
       ServerSocket.new(host, port)
     end
     transport_factory, protocol_factory = create_factories(protocol_type || "binary")
-    args = [processor, transport, transport_factory, protocol_factory, 20]
+    args = [processor, transport, transport_factory, protocol_factory]
+    args << 20 if [ThreadPoolServer, NonblockingServer].include?(serverClass)
     if serverClass == NonblockingServer
       logger = Logger.new(STDERR)
       logger.level = Logger::WARN
