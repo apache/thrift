@@ -673,7 +673,7 @@ string t_c_glib_generator::base_type_name(t_type* type) {
     return type_name(type);
   }
   if (!type->is_base_type()) {
-    throw std::invalid_argument("Only base types are suppported.");
+    throw std::invalid_argument("Only base types are supported.");
   }
   t_base_type* base_type = reinterpret_cast<t_base_type*>(type);
   t_base_type::t_base tbase = base_type->get_base();
@@ -884,7 +884,7 @@ string t_c_glib_generator::function_signature(t_function* tfunction) {
  * Renders a field list
  *
  * @param tstruct The struct definition
- * @return Comma sepearated list of all field names in that struct
+ * @return Comma separated list of all field names in that struct
  */
 string t_c_glib_generator::argument_list(t_struct* tstruct) {
   string result = "";
@@ -907,7 +907,7 @@ string t_c_glib_generator::argument_list(t_struct* tstruct) {
  * Renders mutable exception lists
  *
  * @param tstruct The struct definition
- * @return Comma sepearated list of all field names in that struct
+ * @return Comma separated list of all field names in that struct
  */
 string t_c_glib_generator::xception_list(t_struct* tstruct) {
   string result = "";
@@ -968,7 +968,7 @@ string t_c_glib_generator::declare_field(t_field* tfield,
         result += " = NULL";
         break;
       default:
-        throw "compiler error: no C intializer for base type " + t_base_type::t_base_name(tbase);
+        throw "compiler error: no C initializer for base type " + t_base_type::t_base_name(tbase);
       }
     } else if (type->is_enum()) {
       result += " = (" + type_name(type) + ") 0";
@@ -2473,7 +2473,7 @@ void t_c_glib_generator::generate_service_processor(t_service* tservice) {
     scope_down(f_service_);
     f_service_ << '\n';
 
-    // Dellocate or unref retrieved argument values as necessary
+    // Deallocate or unref retrieved argument values as necessary
     for (arg_iter = args.begin(); arg_iter != args.end(); ++arg_iter) {
       string arg_name = (*arg_iter)->get_name();
       t_type* arg_type = get_true_type((*arg_iter)->get_type());

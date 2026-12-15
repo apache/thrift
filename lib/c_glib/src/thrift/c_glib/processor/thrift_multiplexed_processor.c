@@ -180,7 +180,7 @@ thrift_multiplexed_processor_process_impl (ThriftProcessor *processor, ThriftPro
   if(!retval){
       /* By default, return an application exception to the client indicating the
           method name is not recognized. */
-      /* Copied from dispach processor */
+      /* Copied from dispatch processor */
 
       if ((thrift_protocol_skip (in, T_STRUCT, error) < 0) ||
 	  (thrift_protocol_read_message_end (in, error) < 0)) {

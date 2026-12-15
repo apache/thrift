@@ -333,7 +333,7 @@ public:
     }
   }
 
-  // writing an autload identifier into globa;ls: my\namespace\ or my_namespace_
+  // writing an autload identifier into globals: my\namespace\ or my_namespace_
   string php_namespace_autoload(const t_program* p) {
     std::string ns = php_namespace_base(p);
     return (nsglobal_.size() ? NSGLOBAL_B : NSGLOBAL) + (ns.size() ? (ns + "\\") : "");
@@ -362,7 +362,7 @@ public:
    * Transform class_method into ClassMethod
    *
    * @param str
-   * @return stirng
+   * @return string
    */
   string classify(string str) {
     string classe = "";

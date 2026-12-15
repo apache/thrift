@@ -851,7 +851,7 @@ public class TJSONProtocol extends TProtocol {
       return Long.parseLong(str);
     } catch (NumberFormatException ex) {
       throw new TProtocolException(
-          TProtocolException.INVALID_DATA, "Bad data encounted in numeric data");
+          TProtocolException.INVALID_DATA, "Bad data encountered in numeric data");
     }
   }
 
@@ -877,7 +877,7 @@ public class TJSONProtocol extends TProtocol {
         return Double.parseDouble(readJSONNumericChars());
       } catch (NumberFormatException ex) {
         throw new TProtocolException(
-            TProtocolException.INVALID_DATA, "Bad data encounted in numeric data");
+            TProtocolException.INVALID_DATA, "Bad data encountered in numeric data");
       }
     }
   }

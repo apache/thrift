@@ -180,7 +180,7 @@ Thrift is a polyglot library; "the environment" varies per binding. Common assum
 
 ### Go runtime (`lib/go/`)
 
-- **Officially supports the latest two Go releases** *(documented — `lib/go/README.md` §Suppored Go releases)*.
+- **Officially supports the latest two Go releases** *(documented — `lib/go/README.md` §Supported Go releases)*.
 - **`thrift.ServerConnectivityCheckInterval`** defaults to roughly 1ms granularity client-disconnect detection; setting it to `0` disables the feature; setting it too low (e.g., 1ms) can cause excessive CPU due to a Go runtime bug *(documented — `lib/go/README.md`)*.
 - **`thrift.ServerStopTimeout`** controls graceful shutdown; default is `<=0` (wait forever for clients) *(documented — same)*.
 - **Past CVE-class:** THRIFT-5469 (stack overflow on skip of nested map values), THRIFT-5221/5255 (stack overflow when reading buffer / framed transport).

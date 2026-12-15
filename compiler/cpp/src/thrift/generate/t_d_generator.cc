@@ -640,7 +640,7 @@ private:
   }
 
   /**
-   * Returns the name of the D repesentation of ttype.
+   * Returns the name of the D representation of ttype.
    *
    * If isArg is true, a const reference to the type will be returned for
    * structs.

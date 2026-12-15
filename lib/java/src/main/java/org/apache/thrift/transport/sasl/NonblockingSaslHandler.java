@@ -156,7 +156,7 @@ public class NonblockingSaslHandler {
   }
 
   /**
-   * When current phase is intrested in read selection, calling this will run the current phase and
+   * When current phase is interested in read selection, calling this will run the current phase and
    * its following phases if the following ones are interested to read, until there is nothing
    * available in the underlying transport.
    *
@@ -167,7 +167,7 @@ public class NonblockingSaslHandler {
   }
 
   /**
-   * Similiar to handleRead. But it is for write ops.
+   * Similar to handleRead. But it is for write ops.
    *
    * @throws IllegalStateException if it is called in an irrelevant phase.
    */
@@ -536,7 +536,7 @@ public class NonblockingSaslHandler {
     }
 
     // Run the state machine without checkiing its own phase
-    // It should not be called direcly by users.
+    // It should not be called directly by users.
     abstract void unsafeRun(NonblockingSaslHandler statemachine);
   }
 }

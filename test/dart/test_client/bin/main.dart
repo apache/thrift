@@ -30,7 +30,7 @@ const TEST_BASETYPES = 1; // 0000 0001
 const TEST_STRUCTS = 2; // 0000 0010
 const TEST_CONTAINERS = 4; // 0000 0100
 const TEST_EXCEPTIONS = 8; // 0000 1000
-const TEST_UNKNOWN = 64; // 0100 0000 (Failed to prepare environemt etc.)
+const TEST_UNKNOWN = 64; // 0100 0000 (Failed to prepare environment etc.)
 const TEST_TIMEOUT = 128; // 1000 0000
 const TEST_NOTUSED = 48; // 0011 0000 (reserved bits)
 

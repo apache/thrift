@@ -146,7 +146,7 @@ inline void swap(TUuid& lhs, TUuid& rhs) noexcept {
  */
 inline bool TUuid::operator==(const TUuid& other) const {
   // Compare using temporary strings.
-  // Can't use strcmp() since we expect embeded zeros
+  // Can't use strcmp() since we expect embedded zeros
   // Perhaps the reason we should use std::array instead
   return std::string(this->begin(), this->end()) == std::string(other.begin(), other.end());
 }

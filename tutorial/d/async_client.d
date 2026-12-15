@@ -34,7 +34,7 @@ void main() {
   auto asyncManager = new TLibeventAsyncManager;
 
   // If we are done, gracefully stop the async manager to avoid hanging on
-  // appplication shutdown.
+  // application shutdown.
   scope (exit) asyncManager.stop();
 
   auto socket = new TAsyncSocket(asyncManager, "localhost", 9090);

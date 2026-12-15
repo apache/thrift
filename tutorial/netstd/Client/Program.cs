@@ -61,7 +61,7 @@ namespace Client
             Logger.LogInformation(@"
 Usage: 
     Client -help
-        will diplay help information 
+        will display help information
 
     Client -tr:<transport> -bf:<buffering> -pr:<protocol> [-mc:<numClients>]  [-multiplex] [-isolated]
         will run client with specified arguments (tcp transport and binary protocol by default) and with 1 client

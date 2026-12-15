@@ -209,7 +209,7 @@ public:
    * will fail occasionally, so protocols must be prepared to use read if
    * borrow fails.
    *
-   * @oaram buf  A buffer where the data can be stored if needed.
+   * @param buf  A buffer where the data can be stored if needed.
    *             If borrow doesn't return buf, then the contents of
    *             buf after the call are undefined.  This parameter may be
    *             nullptr to indicate that the caller is not supplying storage,

@@ -413,7 +413,7 @@ public abstract class TProtocol implements TWriteProtocol, TReadProtocol {
    * #readSetBegin() begin} and {@link #readSetEnd() end} automatically, with a specialized set
    * creator given the size hint.
    *
-   * @param callback callback for reading one elment
+   * @param callback callback for reading one element
    * @param setCreator set creator given size hint
    * @param <T> element type
    * @return set of elements read

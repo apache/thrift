@@ -113,7 +113,7 @@ thrift_configuration_class_init (ThriftConfigurationClass *cls)
 
   param_spec = g_param_spec_int ("recursion_limit",
                                  "recursion_limit (construct)",
-                                 "Set the limit of the resursion",
+                                 "Set the limit of the recursion",
                                  0, /* min */
                                  G_MAXINT32, /* max */
                                  DEFAULT_RECURSION_DEPTH, /* default by convention */

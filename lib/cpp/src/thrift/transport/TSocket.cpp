@@ -633,7 +633,7 @@ try_again:
       throw TTransportException(TTransportException::TIMED_OUT, "THRIFT_ETIMEDOUT");
     }
 
-    // Now it's not a try again case, but a real probblez
+    // Now it's not a try again case, but a real problem
     TOutput::instance().perror("TSocket::read() recv() " + getSocketInfo(), errno_copy);
 
     // Some other error, whatevz

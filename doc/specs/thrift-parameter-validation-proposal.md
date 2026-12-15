@@ -8,7 +8,7 @@
 
 ### 1. Abstract
 ***
-This document presents a proposed set of annotations to the Thrift IDL. The new annotations will supports parameter validation using build-in or third-party validators. The goal of this proposal is to define semantics and behavior of validation annotations, rather than to discuss their implementation.
+This document presents a proposed set of annotations to the Thrift IDL. The new annotations will supports parameter validation using built-in or third-party validators. The goal of this proposal is to define semantics and behavior of validation annotations, rather than to discuss their implementation.
 
 ### 2. Background
 ***
@@ -35,7 +35,7 @@ ValidateRule <- ('validate' | 'vt') Validator+ = '"' ValidatingValue? '"'
 ```
 - Validator
 
-    Build-in validating logics. See [Supported Validator](#321-supported-validator) part.
+    Built-in validating logics. See [Supported Validator](#321-supported-validator) part.
 ```peg
 Validator <- '.' Identifier
 ```
@@ -45,7 +45,7 @@ ValidatingValue <- (ToolFunction '(' )? Arguments ')'?
 ```
 - ToolFunction
 
-    Build-in or user-defined tool functions. See [Tool Function](#325-tool-function) part.
+    Built-in or user-defined tool functions. See [Tool Function](#325-tool-function) part.
 ```peg
 ToolFunction <- '@' Identifier
 ```
@@ -180,7 +180,7 @@ struct FieldReferenceExample {
 ```
 
 #### 3.2.5 Tool Function
-Tool Function is use to enhance the operating of Validating Value. For example, if we want to ensure one field is larger than the length of string field A, we can use `len()` function: `vt.gt = "@len($A)"`. The arguments can be either literals or variables, and no size limit. However, we won't suggest any build-in function here, because the category is too big and always language-related. Instead, we only propose one mechanism for thrift developers to extends their implementation according to used language.
+Tool Function is use to enhance the operating of Validating Value. For example, if we want to ensure one field is larger than the length of string field A, we can use `len()` function: `vt.gt = "@len($A)"`. The arguments can be either literals or variables, and no size limit. However, we won't suggest any built-in function here, because the category is too big and always language-related. Instead, we only propose one mechanism for thrift developers to extends their implementation according to used language.
 
 Supported functions:
 | function | behavior                | arguments                           | results  | supported language |

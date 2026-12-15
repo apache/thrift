@@ -628,7 +628,7 @@ namespace ThriftTest
                             break;
                         default:
                             Debug.Assert(param.buffering == BufferChoice.None, "unhandled case");
-                            transFactory = null;  // no layered transprt
+                            transFactory = null;  // no layered transport
                             break;
                     }
 

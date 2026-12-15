@@ -85,7 +85,7 @@ function FindDotnet() {
 	$exe = "dotnet" + $EXE_EXT
 	write-host -nonewline Looking for $exe ...
 
-	# TODO: add arbitraily complex code to locate a suitable dotnet if it is not in the path
+	# TODO: add arbitrarily complex code to locate a suitable dotnet if it is not in the path
 
 	return $exe
 }

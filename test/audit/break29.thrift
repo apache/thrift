@@ -17,7 +17,7 @@
  * under the License.
  */
 
-//break29 - base_function2 arguemnt type changed list<string> to string
+//break29 - base_function2 argument type changed list<string> to string
 
 namespace cpp test
 

@@ -480,7 +480,7 @@ namespace Thrift.Protocol
             protected readonly bool StrictRead;
             protected readonly bool StrictWrite;
 
-            // emtpy default CTOR required
+            // empty default CTOR required
             public Factory()
                 : this(false, true)
             {

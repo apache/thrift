@@ -129,19 +129,69 @@ codespell_skip_files = \
 	*OCamlMakefile \
 	.keystore \
 	.truststore \
-	CHANGES \
+	CHANGES.md \
+	autom4te.cache \
+	ax_boost_base.m4 \
+	ax_lua.m4 \
+	catch.hpp \
+	config.guess \
 	config.sub \
 	configure \
+	configure~ \
 	depcomp \
+	libtool \
 	libtool.m4 \
+	ltmain.sh \
 	output.* \
+	package-lock.json \
 	rebar \
-	thrift
+	./lib/php/src/ext/thrift_protocol/build
 
 skipped_files = $(subst $(space),$(comma),$(codespell_skip_files))
 
+# Words codespell flags that are correct here, such as identifiers, API names and test data
+codespell_ignore_words = \
+	aas \
+	acount \
+	allo \
+	anumber \
+	bais \
+	caf \
+	classe \
+	clienta \
+	collison \
+	conflictd \
+	ddress \
+	etxt \
+	fiter \
+	forin \
+	implementor \
+	implementors \
+	inout \
+	interruptable \
+	isnt \
+	laugnage \
+	listin \
+	mye \
+	nothin \
+	ois \
+	pevent \
+	seh \
+	ser \
+	shouldnt \
+	siz \
+	struc \
+	te \
+	tread \
+	ttest \
+	ue \
+	uninterruptable \
+	wee
+
+ignored_words = $(subst $(space),$(comma),$(codespell_ignore_words))
+
 style-local:
-	codespell --write-changes --skip=$(skipped_files) --disable-colors
+	codespell --write-changes --skip=$(skipped_files) --ignore-words-list=$(ignored_words) --disable-colors
 
 distdir:
 	$(MAKE) $(AM_MAKEFLAGS) distdir-am

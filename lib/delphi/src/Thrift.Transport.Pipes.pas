@@ -289,7 +289,7 @@ const
   PIPE_ACCEPT_REMOTE_CLIENTS = 0;           // CreateNamedPipe() -> dwPipeMode = default
   PIPE_REJECT_REMOTE_CLIENTS = $00000008;   // CreateNamedPipe() -> dwPipeMode
 
-  // Windows platfoms only
+  // Windows platforms only
   // https://github.com/dotnet/coreclr/pull/379/files
   // https://referencesource.microsoft.com/#System.Runtime.Remoting/channels/ipc/win32namedpipes.cs,46b96e3f3828f497,references
   // Citation from the first source:

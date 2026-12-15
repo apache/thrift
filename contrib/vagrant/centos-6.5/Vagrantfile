@@ -29,7 +29,7 @@
 # yum-plugin-protectbase package to prefer base repo packages.
 # The script below provisions ALL languages. This will take
 # time. You can greatly reduce the build time by commenting
-# out the LIB provisioning for uneeded language libraries.
+# out the LIB provisioning for unneeded language libraries.
 # Expect full provisioning to take 30 minutes on a fast
 # machine with an excellent Internet connection (and another
 # 15 minutes for the build).

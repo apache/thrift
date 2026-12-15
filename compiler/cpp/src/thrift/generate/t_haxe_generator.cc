@@ -1584,7 +1584,7 @@ void t_haxe_generator::generate_service(t_service* tservice) {
   generate_service_interface(tservice,false);
   f_service_.close();
 
-  // Client interface file with dual suppport ("normal" and "callback" style)
+  // Client interface file with dual support ("normal" and "callback" style)
   f_service_name = package_dir_ + "/" + make_haxe_user_type_name(service_name_) + ".hx";
   f_service_.open(f_service_name.c_str());
 

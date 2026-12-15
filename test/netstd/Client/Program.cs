@@ -40,7 +40,7 @@ namespace Client
                 }
             }
 
-            // run whatever mode is choosen, default to test impl
+            // run whatever mode is chosen, default to test impl
             var argslist = new List<string>(args);
             switch (argslist.FirstOrDefault())
             {

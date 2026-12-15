@@ -90,7 +90,7 @@ describe "Client" do
       ])
     end
 
-    it "should re-use iprot for oprot if not otherwise specified" do
+    it "should reuse iprot for oprot if not otherwise specified" do
       expect(@client.instance_variable_get(:'@iprot')).to eql(@prot)
       expect(@client.instance_variable_get(:'@oprot')).to eql(@prot)
     end

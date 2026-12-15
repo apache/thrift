@@ -150,7 +150,7 @@ begin
   Size     := 0;
 
   // primary goal: minimize costly reallocations (performance!)
-  // secondary goal: prevent costly ressource over-allocations
+  // secondary goal: prevent costly resource over-allocations
   if (FInitialCapacity >= 1024*1024)        // if we are talking about MB
   or ((Capacity div 2) > FInitialCapacity)  // or the allocated buffer is really large
   or (Capacity < FInitialCapacity)          // or we are actually below the limit

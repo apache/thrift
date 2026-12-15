@@ -22,7 +22,7 @@
 -cp ../src
 -cp gen-haxe
 
-#this class wil be used as entry point for your app.
+#this class will be used as entry point for your app.
 -main Main
 
 # forced compile of all source files

@@ -261,7 +261,7 @@ private:
   // dereference.
   void render_map_sync_write(const string& map_var, bool map_var_is_ref, t_map* tset);
 
-  // Return `true` if we need to dereference ths type when writing an element from a container.
+  // Return `true` if we need to dereference this type when writing an element from a container.
   // Iterations on rust containers are performed as follows: `for v in &values { ... }`
   // where `v` has type `&RUST_TYPE` All defined functions take primitives by value, so, if the
   // rendered code is calling such a function it has to dereference `v`.

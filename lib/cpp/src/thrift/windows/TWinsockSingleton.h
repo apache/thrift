@@ -42,7 +42,7 @@ namespace thrift {
 namespace transport {
 
 /**
- * Winsock2 must be intialised once only in order to create sockets. This class
+ * Winsock2 must be initialized once only in order to create sockets. This class
  * performs a one time initialisation when create is called.
  */
 class TWinsockSingleton : private apache::thrift::TNonCopyable {

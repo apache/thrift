@@ -176,11 +176,11 @@ thrift_stored_message_protocol_class_init (ThriftStoredMessageProtocolClass *kla
 			0,
 			(G_PARAM_CONSTRUCT_ONLY | G_PARAM_READWRITE));
 
-  /* TODO Ugly hack, in theory we must override all properties from underlaying
+  /* TODO Ugly hack, in theory we must override all properties from underlying
      protocol */
   thrift_stored_message_protocol_obj_properties[PROP_THRIFT_STORED_MESSAGE_PROTOCOL_TRANSPORT] =
       g_param_spec_pointer ("transport",
-			"Transport on the underlaying implementation",
+			"Transport on the underlying implementation",
 			"Transport of decorated protocol",
 			G_PARAM_READABLE);
 

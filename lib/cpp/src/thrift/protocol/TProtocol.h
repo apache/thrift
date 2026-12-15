@@ -77,7 +77,7 @@ static inline To bitwise_cast(From from) {
   //return *static_cast<To*>(static_cast<void*>(&from));  // BAD!!!
   //return *(To*)(void*)&from;  // BAD!!!
 
-  // Super clean and paritally blessed by section 3.9 of the standard.
+  // Super clean and partially blessed by section 3.9 of the standard.
   //unsigned char c[sizeof(from)];
   //memcpy(c, &from, sizeof(from));
   //To to;

@@ -73,7 +73,7 @@ public:
   TSocket(const std::string& path, std::shared_ptr<TConfiguration> config = nullptr);
 
   /**
-   * Destroyes the socket object, closing it if necessary.
+   * Destroys the socket object, closing it if necessary.
    */
   ~TSocket() override;
 

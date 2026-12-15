@@ -195,11 +195,11 @@ void thrift_ssl_socket_get_ssl_error(ThriftSSLSocket *socket, const gchar *error
 	  break;
 	case SSL_ERROR_WANT_READ:
 	  g_string_append_printf (message, "%s: ", error_msg);
-	  g_string_append_printf (message, "%X -> %s", ssl_error_type, "Error while reading from underlaying layer");
+	  g_string_append_printf (message, "%X -> %s", ssl_error_type, "Error while reading from underlying layer");
 	  break;
 	case SSL_ERROR_WANT_WRITE:
 	  g_string_append_printf (message, "%s: ", error_msg);
-	  g_string_append_printf (message, "%X -> %s", ssl_error_type, "Error while writting to underlaying layer");
+	  g_string_append_printf (message, "%X -> %s", ssl_error_type, "Error while writing to underlying layer");
 	  break;
 
       }

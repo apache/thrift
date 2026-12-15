@@ -60,7 +60,7 @@ function FindDcc32Exe() {
 	write-host -nonewline Looking for dcc32.exe ...
 	$exe = "dcc32.exe"
 	
-	# TODO: add arbitraily complex code to locate a suitable dcc32.exe if it is not in the path
+	# TODO: add arbitrarily complex code to locate a suitable dcc32.exe if it is not in the path
 	
 	return $exe
 }

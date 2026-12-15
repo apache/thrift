@@ -1014,7 +1014,7 @@ TNonblockingServer::TConnection* TNonblockingServer::createConnection(std::share
 
   TNonblockingIOThread* ioThread = ioThreads_[selectedThreadIdx].get();
 
-  // Check the connection stack to see if we can re-use
+  // Check the connection stack to see if we can reuse
   TConnection* result = nullptr;
   if (connectionStack_.empty()) {
     result = new TConnection(socket, ioThread);

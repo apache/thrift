@@ -818,7 +818,7 @@ public class TestNonblockingClient extends TestClient {
           System.out.println("*** FAILURE ***\n");
         }
 
-        /** EXECPTION TEST */
+        /** EXCEPTION TEST */
         System.out.print("testClient.testException(\"Xception\") =>");
         latch = new CountDownLatch(1);
         testClient.testException(

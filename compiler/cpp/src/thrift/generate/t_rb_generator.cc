@@ -1286,7 +1286,7 @@ string t_rb_generator::full_type_name(const t_type* ttype) {
 }
 
 /**
- * Converts the parse type to a Ruby tyoe
+ * Converts the parse type to a Ruby type
  */
 string t_rb_generator::type_to_enum(t_type* type) {
   type = get_true_type(type);

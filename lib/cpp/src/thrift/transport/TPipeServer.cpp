@@ -352,7 +352,7 @@ shared_ptr<TTransport> TNamedPipeServer::acceptImpl() {
   TOutput::instance().perror("TPipeServer ConnectNamedPipe GLE=", gle);
   if(gle == ERROR_OPERATION_ABORTED) {
     TAutoCrit lock(pipe_protect_);    	// Needed to insure concurrent thread to be out of interrupt.
-    throw TTransportException(TTransportException::INTERRUPTED, "TPipeServer: server interupted");
+    throw TTransportException(TTransportException::INTERRUPTED, "TPipeServer: server interrupted");
   }
   throw TTransportException(TTransportException::NOT_OPEN, "TPipeServer: client connection failed");
 }

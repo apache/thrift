@@ -434,7 +434,7 @@ private:
         loop = ioLoops_[selectedThreadIdx];
         thisThread = (selectedThreadIdx == 0);
 
-        // Check the connection stack to see if we can re-use an existing one.
+        // Check the connection stack to see if we can reuse an existing one.
         if (connectionStack_.empty) {
           ++numConnections_;
           conn = new Connection(clientSocket, loop);

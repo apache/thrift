@@ -98,7 +98,7 @@ previous versions.
 The compiler option ```callbacks``` is now obsolete. The compiler will always 
 generate a dual interface (i.e. with optional callback style) for use on the 
 client side, plus a new ```_service``` interface to be used for server 
-implementations. Consequentially, your client and server implementations will
+implementations. Consequently, your client and server implementations will
 need some manual intervention.
 
 

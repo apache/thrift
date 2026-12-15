@@ -57,7 +57,7 @@ TEST_CASE("t_netstd_generator should create valid instance with valid options", 
     delete program;
 }
 
-TEST_CASE("t_netstd_generator should pass init succesfully", "[initialization]")
+TEST_CASE("t_netstd_generator should pass init successfully", "[initialization]")
 {
     string path = "CassandraTest.thrift";
     string name = "netstd";

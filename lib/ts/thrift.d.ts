@@ -88,8 +88,8 @@ declare module Thrift {
 
   /**
    * Utility function to establish prototype inheritance.
-   * @param {function} constructor - Contstructor function to set as derived.
-   * @param {function} superConstructor - Contstructor function to set as base.
+   * @param {function} constructor - Constructor function to set as derived.
+   * @param {function} superConstructor - Constructor function to set as base.
    * @param {string} [name] - Type name to set as name property in derived prototype.
    */
   function inherits(

@@ -311,7 +311,7 @@ class PortAllocator(object):
         else:
             return self._get_tcp_port()
 
-    # static method for inter-process invokation
+    # static method for inter-process invocation
     @staticmethod
     @contextlib.contextmanager
     def alloc_port_scoped(allocator, socket_type):

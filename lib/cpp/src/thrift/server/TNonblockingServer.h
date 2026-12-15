@@ -508,7 +508,7 @@ public:
    * If a client tries to send a message larger than this limit,
    * its connection will be closed.
    *
-   * @return Maxium frame size, in bytes.
+   * @return Maximum frame size, in bytes.
    */
   size_t getMaxFrameSize() const { return static_cast<size_t>(config_->getMaxFrameSize()); }
 

@@ -66,7 +66,7 @@ public class TFramedTransport extends TTransport {
   }
 
   /**
-   * Constructor wraps around another tranpsort
+   * Constructor wraps around another transport
    */
   public TFramedTransport(TTransport transport) {
     transport_ = transport;

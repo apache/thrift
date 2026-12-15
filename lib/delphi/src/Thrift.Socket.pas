@@ -1064,7 +1064,7 @@ TryAgain:
     if ErrnoCopy = WSAETIMEDOUT then
       raise TTransportExceptionNotOpen.Create('WSAETIMEDOUT');
 
-    // Now it's not a try again case, but a real probblez
+    // Now it's not a try again case, but a real problem
     LogDelegate(Format('TSocket.Read() recv() %s %s', [SocketInfo, SysErrorMessage(ErrnoCopy)]));
 
     // Some other error, whatevz

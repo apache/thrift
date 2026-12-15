@@ -418,7 +418,7 @@ class TJsonProtocol extends TProtocol {
       return int.parse(str);
     } on FormatException catch (_) {
       throw TProtocolError(TProtocolErrorType.INVALID_DATA,
-          "Bad data encounted in numeric data");
+          "Bad data encountered in numeric data");
     }
   }
 
@@ -432,7 +432,7 @@ class TJsonProtocol extends TProtocol {
         d = double.parse(utf8Codec.decode(bytes));
       } catch (_) {
         throw TProtocolError(TProtocolErrorType.INVALID_DATA,
-            "Bad data encounted in numeric data");
+            "Bad data encountered in numeric data");
       }
       if (!_context.escapeNumbers && !d.isNaN && !d.isInfinite) {
         throw TProtocolError(TProtocolErrorType.INVALID_DATA,
@@ -448,7 +448,7 @@ class TJsonProtocol extends TProtocol {
         return double.parse(_readJsonNumericChars());
       } on FormatException catch (_) {
         throw TProtocolError(TProtocolErrorType.INVALID_DATA,
-            "Bad data encounted in numeric data");
+            "Bad data encountered in numeric data");
       }
     }
   }

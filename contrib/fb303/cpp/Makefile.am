@@ -27,7 +27,7 @@
 #
 THRIFT = $(thrift_home)/bin/thrift
 
-# User defined conditionals and conditonal statements set up in configure.ac.
+# User defined conditionals and conditional statements set up in configure.ac.
 if DEBUG
    DEBUG_CPPFLAGS = -DDEBUG_TIMING
 endif

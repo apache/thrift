@@ -561,7 +561,7 @@ func (p *TBinaryProtocol) getMinSerializedSize(ttype TType) int32 {
 	case STOP:
 		return 1 // T_STOP needs to count itself
 	case VOID:
-		return 1 // T_VOID needs to count itsel∂
+		return 1 // T_VOID needs to count itself
 	case BOOL:
 		return 1 // sizeof(int8)
 	case BYTE:

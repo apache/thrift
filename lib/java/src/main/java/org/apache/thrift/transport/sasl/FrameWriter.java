@@ -58,7 +58,7 @@ public abstract class FrameWriter {
    * @param payload byte array containing the payload
    * @param payloadOffset starting offset of the payload portion
    * @param payloadLength length of the payload
-   * @throws IllegalStateException if preivous frame is not yet complete (isComplete returns fals)
+   * @throws IllegalStateException if previous frame is not yet complete (isComplete returns false)
    * @throws IllegalArgumentException if header or payload is invalid
    */
   public void withHeaderAndPayload(
@@ -70,7 +70,7 @@ public abstract class FrameWriter {
       int payloadLength) {
     if (!isComplete()) {
       throw new IllegalStateException(
-          "Previsous write is not yet complete, with " + frameBytes.remaining() + " bytes left.");
+          "Previous write is not yet complete, with " + frameBytes.remaining() + " bytes left.");
     }
     frameBytes =
         buildFrame(header, headerOffset, headerLength, payload, payloadOffset, payloadLength);

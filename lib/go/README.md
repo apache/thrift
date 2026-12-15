@@ -21,7 +21,7 @@ specific language governing permissions and limitations
 under the License.
 
 
-Suppored Go releases
+Supported Go releases
 ====================
 
 Following the

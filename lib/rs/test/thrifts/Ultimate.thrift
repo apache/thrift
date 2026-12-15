@@ -30,7 +30,7 @@ enum Drink {
   scotch, // intentionally poorly cased
   LATE_HARVEST_WINE,
   India_Pale_Ale, // intentionally poorly cased
-  apple_cider, // intentially poorly cased
+  apple_cider, // intentionally poorly cased
   belgian_Ale, // intentionally poorly cased
   Canadian_whisky, // intentionally poorly cased
 }

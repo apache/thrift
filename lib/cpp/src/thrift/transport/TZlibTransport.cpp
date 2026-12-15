@@ -97,7 +97,7 @@ TZlibTransport::~TZlibTransport() {
   // called flush() to actually finish writing the data out to the underlying
   // transport.  The defined TTransport behavior in this case is that this data
   // may be discarded, so we ignore the error and silently discard the data.
-  // For other erros, log a message.
+  // For other errors, log a message.
   if (rv != Z_DATA_ERROR) {
     checkZlibRvNothrow(rv, wstream_->msg);
   }
@@ -301,7 +301,7 @@ void TZlibTransport::flushToZlib(const uint8_t* buf, int len, int flush) {
       break;
     }
 
-    // If our ouput buffer is full, flush to the underlying transport.
+    // If our output buffer is full, flush to the underlying transport.
     if (wstream_->avail_out == 0) {
       transport_->write(cwbuf_, cwbuf_size_);
       wstream_->next_out = cwbuf_;
@@ -329,7 +329,7 @@ const uint8_t* TZlibTransport::borrow(uint8_t* buf, uint32_t* len) {
   (void)buf;
   // Don't try to be clever with shifting buffers.
   // If we have enough data, give a pointer to it,
-  // otherwise let the protcol use its slow path.
+  // otherwise let the protocol use its slow path.
   if (readAvail() >= (int)*len) {
     *len = (uint32_t)readAvail();
     return urbuf_ + urpos_;

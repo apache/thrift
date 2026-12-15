@@ -125,7 +125,7 @@ thrift_server_transport_countConsumedMessageBytes(ThriftServerTransport *transpo
     return TRUE;
 }
 
-/* property accesor */
+/* property accessor */
 void
 thrift_server_transport_get_property(GObject *object, guint property_id,
 		                     GValue *value, GParamSpec *pspec)

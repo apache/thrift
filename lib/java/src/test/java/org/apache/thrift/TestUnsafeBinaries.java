@@ -77,7 +77,7 @@ public class TestUnsafeBinaries {
     assertArrayEquals(new byte[] {2, 1}, struct.getBytes());
   }
 
-  //  buffer doens't copy
+  //  buffer doesn't copy
   @Test
   public void testUnsafeBufferFor() {
     UnsafeBytes struct = new UnsafeBytes(ByteBuffer.wrap(input()));

@@ -1234,7 +1234,7 @@ void binary_deserialize_spec(zval* zthis, PHPInputTransport& transport, HashTabl
   }
 
   // SET and LIST have 'elem' => array('type', [optional] 'class')
-  // MAP has 'val' => array('type', [optiona] 'class')
+  // MAP has 'val' => array('type', [optional] 'class')
   zend_class_entry* ce = Z_OBJCE_P(zthis);
   while (true) {
     int8_t ttype = transport.readI8();

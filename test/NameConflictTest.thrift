@@ -17,7 +17,7 @@
  * under the License.
  */
 
-// Naming testcases, sepcifically for these tickets (but not limited to them)
+// Naming testcases, specifically for these tickets (but not limited to them)
 // THRIFT-2508 Uncompileable C# code due to language keywords in IDL
 // THRIFT-2557 error CS0542 member names cannot be the same as their enclosing type
 

@@ -32,7 +32,7 @@ On machines that do not have the SDK installed, you need to install the NET Core
 Usage: 
 
     Server -help
-        will diplay help information 
+        will display help information
 
     Server -tr:<transport> -pr:<protocol>
         will run server with specified arguments (tcp transport and binary protocol by default)
@@ -72,7 +72,7 @@ Sample:
 Usage: 
 
     Client -help
-        will diplay help information 
+        will display help information
 
     Client -tr:<transport> -pr:<protocol> -mc:<numClients>
         will run client with specified arguments (tcp transport and binary protocol by default)
@@ -121,7 +121,7 @@ Remarks:
 
 * Generate code with the latest **thrift** utility
 * Ensure that **thrift** generated folder **gen-py** with generated code for Python exists
-* Create **client.py** and **server.py** from the code examples below and save them to the folder with previosly generated folder **gen-py**
+* Create **client.py** and **server.py** from the code examples below and save them to the folder with previously generated folder **gen-py**
 * Run netstd samples (client and server) and python samples (client and server)
 
 Remarks:
@@ -184,7 +184,7 @@ def main():
     except InvalidOperation as e:
         print(('InvalidOperation: %r' % e))
 
-    work.Op = Operation.Substract
+    work.Op = Operation.Subtract
     work.Num1 = 15
     work.Num2 = 10
 
@@ -243,7 +243,7 @@ class CalculatorHandler:
 
         if work.Op == Operation.Add:
             val = work.Num1 + work.Num2
-        elif work.Op == Operation.Substract:
+        elif work.Op == Operation.Subtract:
             val = work.Num1 - work.Num2
         elif work.Op == Operation.Multiply:
             val = work.Num1 * work.Num2

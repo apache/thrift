@@ -286,7 +286,7 @@ public:
    *    or hang forever.
    * 2/ Some borrow requests may copy bytes internally.  However,
    *    if len is at most rBufSize_/2, none of the copied bytes
-   *    will ever have to be copied again.  For optimial performance,
+   *    will ever have to be copied again.  For optimal performance,
    *    stay under this limit.
    */
   const uint8_t* borrowSlow(uint8_t* buf, uint32_t* len) override;
@@ -491,7 +491,7 @@ public:
 };
 
 /**
- * A memory buffer is a tranpsort that simply reads from and writes to an
+ * A memory buffer is a transport that simply reads from and writes to an
  * in memory buffer. Anytime you call write on it, the data is simply placed
  * into a buffer, and anytime you call read, data is read from that buffer.
  *
@@ -815,7 +815,7 @@ protected:
   // Is this object the owner of the buffer?
   bool owner_;
 
-  // Don't forget to update constrctors, initCommon, and swap if
+  // Don't forget to update constructors, initCommon, and swap if
   // you add new members.
 };
 }

@@ -52,7 +52,7 @@ module Thrift
 
     # Gets the byte value of a given position in a String.
     #
-    # string - The String to retrive the byte value from.
+    # string - The String to retrieve the byte value from.
     # index  - The Integer location of the byte value to retrieve.
     #
     # Returns an Integer value between 0 and 255.

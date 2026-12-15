@@ -160,7 +160,7 @@ static void testVoid_clientReturn(event_base* base, ThriftTestCobClient* client)
   }
 }
 
-// Workaround for absense of C++11 "auto" keyword.
+// Workaround for absence of C++11 "auto" keyword.
 template <typename T>
 bool print_eq(T expected, T actual) {
   cout << "(" << actual << ")" << '\n';
