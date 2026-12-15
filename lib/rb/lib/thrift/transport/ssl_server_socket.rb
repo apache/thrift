@@ -109,6 +109,19 @@ module Thrift
       end
       thread&.join
       nil
+    rescue ThreadError
+      # A signal handler cannot take the lock. It closes only the listening
+      # socket, as closing that socket directly does: accept then raises
+      # IOError, and the next close releases the rest. The handshake thread's
+      # IO.select keeps the socket, and its port, open until it returns, so
+      # wake that thread and wait for it to end, unless the interrupted thread
+      # holds the lock the handshake thread needs.
+      handle = @handle
+      handle.close unless handle.nil? || handle.closed?
+      wake_handshakes
+      thread = @thread
+      thread.join unless thread.nil? || @lock.owned?
+      nil
     end
 
     def to_io
@@ -166,15 +179,19 @@ module Thrift
       # The wake byte ends the handshake thread, which closes the connections
       # still in their handshake. End of file alone is not enough: a forked
       # child may hold a copy of the writer.
-      begin
-        @wake_writer&.write_nonblock(".", exception: false)
-      rescue IOError, SystemCallError
-        # The handshake thread has already ended and closed its end.
-      end
+      wake_handshakes
       [@wake_writer, @ready, @ready_writer].each { |io| io&.close }
       @wake_reader = @wake_writer = @ready = @ready_writer = @listener_error = @failure = @paused = @pid = nil
       @changed.broadcast
       @thread.tap { @thread = nil } if own
+    end
+
+    # Takes no lock, so that a signal handler can call it.
+    def wake_handshakes
+      @wake_writer&.write_nonblock(".", exception: false)
+    rescue IOError, SystemCallError
+      # The handshake thread has already ended and closed its end, or close
+      # has closed the pipe.
     end
 
     # The handshake thread: accepts connections and drives their handshakes.
