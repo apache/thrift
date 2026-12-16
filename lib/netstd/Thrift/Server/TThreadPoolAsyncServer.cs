@@ -251,7 +251,7 @@ namespace Thrift.Server
                             //Fire processContext server event
                             //N.B. This is the pattern implemented in C++ and the event fires provisionally.
                             //That is to say it may be many minutes between the event firing and the client request
-                            //actually arriving or the client may hang up without ever makeing a request.
+                            //actually arriving or the client may hang up without ever making a request.
                             if (ServerEventHandler != null)
                                 await ServerEventHandler.ProcessContextAsync(connectionContext, inputTransport, cancellationToken).ConfigureAwait(false);
 

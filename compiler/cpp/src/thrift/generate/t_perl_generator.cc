@@ -469,7 +469,7 @@ void t_perl_generator::generate_perl_struct_definition(ostream& out,
     out << "use base qw(Thrift::TException);\n";
   }
 
-  // Create simple acessor methods
+  // Create simple accessor methods
   out << "use base qw(Class::Accessor);\n";
 
   if (members.size() > 0) {

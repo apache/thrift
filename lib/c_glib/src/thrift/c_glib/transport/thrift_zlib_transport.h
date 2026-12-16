@@ -68,7 +68,7 @@ struct _ThriftZlibTransport
   gint urpos;
   gint uwpos;
   gboolean input_ended;  /* TRUE iff zlib has reached the end of the input stream*/
-  gboolean output_finished;  /* TRUE iff we have finished the ouput stream*/
+  gboolean output_finished;  /* TRUE iff we have finished the output stream*/
   guint8* urbuf;
   guint8* crbuf;
   guint8* uwbuf;

@@ -308,7 +308,7 @@ func THeaderProtocolIDPtrMust(id THeaderProtocolID) *THeaderProtocolID {
 // TConfigurationSetter is an optional interface TProtocol, TTransport,
 // TProtocolFactory, TTransportFactory, and other implementations can implement.
 //
-// It's intended to be called during intializations.
+// It's intended to be called during initialization.
 // The behavior of calling SetTConfiguration on a TTransport/TProtocol in the
 // middle of a message is undefined:
 // It may or may not change the behavior of the current processing message,

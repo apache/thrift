@@ -103,7 +103,7 @@ thrift_framed_transport_read_frame (ThriftTransport *transport,
       g_set_error (error,
                    THRIFT_TRANSPORT_ERROR,
                    THRIFT_TRANSPORT_ERROR_MAX_MESSAGE_SIZE_REACHED,
-                   "Recived an oversized frame,");
+                   "Received an oversized frame,");
       return result;
     }
 

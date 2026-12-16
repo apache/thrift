@@ -69,7 +69,7 @@ func getMockWrappableProcessorName(ctx context.Context) (string, bool) {
 	return val, ok
 }
 
-// mockWrappableProcessor can be used to create a mock object that fufills the
+// mockWrappableProcessor can be used to create a mock object that fulfills the
 // TProcessor interface in testing.
 type mockWrappableProcessor struct {
 	ProcessorFuncs map[string]TProcessorFunction

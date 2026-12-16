@@ -32,7 +32,7 @@ class TProtocolUtil {
      * Skips over the next data element from the provided input TProtocol object.
      *
      * @param prot  the protocol object to read from
-     * @param type  the next value will be intepreted as this TType value.
+     * @param type  the next value will be interpreted as this TType value.
      */
     public static function skip(prot:TProtocol, type : Int) : Void {
         prot.IncrementRecursionDepth();

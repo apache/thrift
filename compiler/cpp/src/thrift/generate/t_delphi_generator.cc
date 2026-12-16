@@ -3281,7 +3281,7 @@ string t_delphi_generator::input_arg_prefix(t_type* ttype) {
   if (ttype->is_base_type()) {
     switch (((t_base_type*)ttype)->get_base()) {
 
-    // these should be const'ed for optimal performamce
+    // these should be const'ed for optimal performance
     case t_base_type::TYPE_STRING: // refcounted pointer
     case t_base_type::TYPE_UUID:   // refcounted pointer
     case t_base_type::TYPE_I64:    // larger than 32 bit

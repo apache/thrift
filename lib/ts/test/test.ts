@@ -16,7 +16,7 @@ const int64_minus_2_pow_60: typeof Int64 = new Int64("f000000000000000");
 
 // Work around for old API used by QUnitAdapter of jsTestDriver
 if (typeof QUnit.log == "function") {
-  // When using real QUnit (fron PhantomJS) log failures to console
+  // When using real QUnit (from PhantomJS) log failures to console
   QUnit.log(function (details) {
     if (!details.result) {
       console.log("======== FAIL ========");

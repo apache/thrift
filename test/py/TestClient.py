@@ -295,7 +295,7 @@ class AbstractTest(unittest.TestCase):
                 expect_dynamic = False
             except Exception as e:
                 self.assertTrue(isinstance(e, TypeError))
-                # There are no other meaningful tests we can preform because we
+                # There are no other meaningful tests we can perform because we
                 # are unable to determine the desired state of either `__slots__`
                 # or `dynamic`.
                 return

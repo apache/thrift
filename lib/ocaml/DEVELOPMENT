@@ -11,7 +11,7 @@ In order to build this library, you must have the following installed:
 
 In addition you may want to install OPAM, which will allow you to setup an
 OCaml development environment that's isolated from your system installation,
-much like virutalenv for Python or the myriad systems available for Ruby. If
+much like virtualenv for Python or the myriad systems available for Ruby. If
 you have OPAM installed, then installing Oasis is as simple as running:
 
   $ opam install oasis
@@ -27,10 +27,10 @@ Once all the prerequisites have been installed, run the following commands:
 
 The `oasis setup` command will generate the configure script and Makefile,
 along with other files that opam will use to create an installable library.
-The cofigure script will ensure that all build dependencies are installed, and
+The configure script will ensure that all build dependencies are installed, and
 make will actually build the library.
 
-To remove files that the compiler geneates, run:
+To remove files that the compiler generates, run:
 
   $ make clean
 

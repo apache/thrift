@@ -69,7 +69,7 @@ class TProcessor(object):
 
     def process(self, iprot, oprot):
         """
-        Process a request.  The normal behvaior is to have the
+        Process a request.  The normal behavior is to have the
         processor invoke the correct handler and then it is the
         server's responsibility to write the response to oprot.
         """

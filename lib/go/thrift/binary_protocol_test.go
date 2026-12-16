@@ -186,7 +186,7 @@ func TestSafeReadBytesAlloc(t *testing.T) {
 	// not enough data to be read (dataSize), the actual allocated bytes
 	// should be somewhere between dataSize and askedSize.
 	//
-	// Different approachs could have different memory overheads, so this
+	// Different approaches could have different memory overheads, so this
 	// target is arbitrary in nature. But when dataSize is small enough
 	// compare to askedSize, half the askedSize is a good and safe target.
 	const target = int64(askedSize) / 2

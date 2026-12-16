@@ -594,7 +594,7 @@ namespace Thrift.Protocol
             }
             catch (FormatException)
             {
-                throw new TProtocolException(TProtocolException.INVALID_DATA, "Bad data encounted in numeric data");
+                throw new TProtocolException(TProtocolException.INVALID_DATA, "Bad data encountered in numeric data");
             }
         }
 
@@ -631,7 +631,7 @@ namespace Thrift.Protocol
             }
             catch (FormatException)
             {
-                throw new TProtocolException(TProtocolException.INVALID_DATA, "Bad data encounted in numeric data");
+                throw new TProtocolException(TProtocolException.INVALID_DATA, "Bad data encountered in numeric data");
             }
         }
 

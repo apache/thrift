@@ -36,7 +36,7 @@ class AggrAsyncHandler : public AggrCobSvIf {
   }
 
   void addValue(std::tr1::function<void()> cob, const int32_t value) {
-    // Silently drop writes to the aggrgator.
+    // Silently drop writes to the aggregator.
     return cob();
   }
 

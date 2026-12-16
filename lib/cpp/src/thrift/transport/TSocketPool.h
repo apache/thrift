@@ -103,7 +103,7 @@ public:
   TSocketPool(const std::string& host, int port);
 
   /**
-   * Destroyes the socket object, closing it if necessary.
+   * Destroys the socket object, closing it if necessary.
    */
   ~TSocketPool() override;
 

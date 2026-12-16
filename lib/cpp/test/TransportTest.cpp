@@ -599,7 +599,7 @@ void test_read_part_available() {
   uint8_t read_buf[16];
   memset(write_buf, 'a', sizeof(write_buf));
 
-  // Attemping to read 10 bytes when only 9 are available should return 9
+  // Attempting to read 10 bytes when only 9 are available should return 9
   // immediately.
   transports.out->write(write_buf, 9);
   transports.out->flush();
@@ -706,7 +706,7 @@ void test_borrow_part_available() {
   uint8_t read_buf[16];
   memset(write_buf, 'a', sizeof(write_buf));
 
-  // Attemping to borrow 10 bytes when only 9 are available should return nullptr
+  // Attempting to borrow 10 bytes when only 9 are available should return nullptr
   // immediately.
   transports.out->write(write_buf, 9);
   transports.out->flush();

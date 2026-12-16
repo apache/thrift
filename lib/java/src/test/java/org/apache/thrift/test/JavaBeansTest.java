@@ -107,6 +107,6 @@ public class JavaBeansTest {
     }
     if (!exceptionThrown)
       throw new RuntimeException(
-          "isSet method error: non-existent field provided as agument but no exception thrown!");
+          "isSet method error: non-existent field provided as argument but no exception thrown!");
   }
 }

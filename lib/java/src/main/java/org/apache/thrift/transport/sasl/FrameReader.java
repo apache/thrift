@@ -26,7 +26,7 @@ import org.apache.thrift.transport.TTransportException;
 
 /**
  * Read frames from a transport. Each frame has a header and a payload. A header will indicate the
- * size of the payload and other informations about how to decode payload. Implementations should
+ * size of the payload and other information about how to decode payload. Implementations should
  * subclass it by providing a header reader implementation.
  *
  * @param <T> Header type.

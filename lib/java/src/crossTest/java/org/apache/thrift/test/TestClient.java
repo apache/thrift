@@ -701,7 +701,7 @@ public class TestClient {
           System.out.println("*** FAILURE ***\n");
         }
 
-        /** EXECPTION TEST */
+        /** EXCEPTION TEST */
         try {
           System.out.print("testClient.testException(\"Xception\") =>");
           testClient.testException("Xception");

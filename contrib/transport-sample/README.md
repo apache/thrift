@@ -16,7 +16,7 @@ the server, informs the server of its listening pipe/port, runs some more RPCs
 and exits. The server also makes RPC calls to the client to demonstrate 
 bidirectional operation.
 
-Prequisites:
+Prerequisites:
 Boost -- tested with Boost 1.47, other versions may work.
 libthrift library -- build the library under "thrift/lib/cpp/"
 thrift IDL compiler -- download from http://thrift.apache.org/download/ 
@@ -25,7 +25,7 @@ thrift IDL compiler -- download from http://thrift.apache.org/download/
    has a different directory structure than thrift-0.8.0 and the generated
    files are not compatible.
 
-Note: Bulding the thrift IDL compiler and library are beyond the scope
+Note: Building the thrift IDL compiler and library are beyond the scope
 of this article. Please refer to the Thrift documentation in the respective
 directories and online.
 

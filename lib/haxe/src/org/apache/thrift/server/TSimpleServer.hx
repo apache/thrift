@@ -30,7 +30,7 @@ class TSimpleServer extends TServer  {
     private var stop : Bool = false;
 
     //stops just after input transport returns EOF
-    //useful for limited scenarios, like embeding into php server
+    //useful for limited scenarios, like embedding into php server
     public var runOnce : Bool = false;
 
     public function new( processor : TProcessor,
@@ -91,7 +91,7 @@ class TSimpleServer extends TServer  {
                         // Fire processContext server event
                         // N.B. This is the pattern implemented in C++ and the event fires provisionally.
                         // That is to say it may be many minutes between the event firing and the client request
-                        // actually arriving or the client may hang up without ever makeing a request.
+                        // actually arriving or the client may hang up without ever making a request.
                         if (serverEventHandler != null) {
                             serverEventHandler.processContext(connectionContext, inputTransport);
                         }

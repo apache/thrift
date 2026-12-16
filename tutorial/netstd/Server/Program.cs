@@ -90,7 +90,7 @@ namespace Server
             Logger.LogInformation(@"
 Usage: 
     Server -help
-        will diplay help information 
+        will display help information
 
     Server -tr:<transport> -bf:<buffering> -pr:<protocol>  [-multiplex]
         will run server with specified arguments (tcp transport, no buffering, and binary protocol by default)

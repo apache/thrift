@@ -17,7 +17,7 @@
  * under the License.
  */
 
-//break28- derived1_function5 arguement type changed map<i64, double> to list<i64>
+//break28- derived1_function5 argument type changed map<i64, double> to list<i64>
 namespace cpp test
 
 //Constants

@@ -313,8 +313,9 @@ def extract_client_sections(subject, body):
     if not m:
         return []
     raw = m.group(1)
-    # Strip optional "Patch: Name" / "Author: Name" / "Autor: Name" suffixes
-    raw = re.split(r'\s+(?:Patch|Author|Autor):', raw, maxsplit=1)[0]
+    # Strip optional "Patch: Name" / "Author: Name" / "Autor: Name" suffixes.  # codespell:ignore
+    # The misspelling is deliberate: some commit subjects use it.
+    raw = re.split(r'\s+(?:Patch|Author|Autor):', raw, maxsplit=1)[0]  # codespell:ignore
     langs = [t.strip().lower() for t in raw.split(",")]
     return [CLIENT_SECTION_MAP[l] for l in langs if l in CLIENT_SECTION_MAP]
 

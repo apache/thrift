@@ -24,7 +24,7 @@ import { Int64Test } from "./gen-js/Int64Test_types";
 
 // Work around for old API used by QUnitAdapter of jsTestDriver
 if (typeof QUnit.log == "function") {
-  // When using real QUnit (fron PhantomJS) log failures to console
+  // When using real QUnit (from PhantomJS) log failures to console
   QUnit.log(function (details) {
     if (!details.result) {
       console.log("======== FAIL ========");

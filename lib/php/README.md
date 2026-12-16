@@ -23,7 +23,7 @@ under the License.
 
 Thrift requires PHP 8.2 Thrift makes as few assumptions about your PHP
 environment as possible while trying to make some more advanced PHP
-features (i.e. APCu cacheing using asbolute path URLs) as simple as possible.
+features (i.e. APCu caching using absolute path URLs) as simple as possible.
 
 To use Thrift in your PHP codebase, take the following steps:
 

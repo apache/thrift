@@ -76,7 +76,7 @@ set(thrift_compiler_tests_SOURCES
 set(thrift_compiler_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/thrift_test_globals.cc
     ${CMAKE_CURRENT_SOURCE_DIR}/thrift_test_parser_support.cc
-    ${THRIFT_COMPILER_SOURCE_DIR}/src/thrift/logging.cc # we use logging instead of main to avoid breaking compillation (2 main v)
+    ${THRIFT_COMPILER_SOURCE_DIR}/src/thrift/logging.cc # we use logging instead of main to avoid breaking compilation (2 main v)
     ${THRIFT_COMPILER_SOURCE_DIR}/src/thrift/audit/t_audit.cpp
     ${THRIFT_COMPILER_SOURCE_DIR}/src/thrift/common.cc
     ${THRIFT_COMPILER_SOURCE_DIR}/src/thrift/generate/t_generator.cc

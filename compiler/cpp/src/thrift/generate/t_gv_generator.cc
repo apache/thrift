@@ -97,7 +97,7 @@ private:
 /**
  * Init generator:
  * - Adds some escaping for the Graphviz domain.
- * - Create output directory and open file for writting.
+ * - Create output directory and open file for writing.
  * - Write the file header.
  */
 void t_gv_generator::init_generator() {

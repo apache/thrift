@@ -150,4 +150,4 @@ TOverlappedSubmissionThread* TOverlappedSubmissionThread::instance_;
 uint32_t TOverlappedSubmissionThread::instanceRefCount_ = 0;
 }
 }
-} // apach::thrift::transport
+} // apache::thrift::transport

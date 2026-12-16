@@ -205,7 +205,7 @@ const
   // flags for WinHttpOpenRequest():
   WINHTTP_FLAG_SECURE                = $00800000;  // use SSL if applicable (HTTPS)
   WINHTTP_FLAG_ESCAPE_PERCENT        = $00000004;  // if escaping enabled, escape percent as well
-  WINHTTP_FLAG_NULL_CODEPAGE         = $00000008;  // assume all symbols are ASCII, use fast convertion
+  WINHTTP_FLAG_NULL_CODEPAGE         = $00000008;  // assume all symbols are ASCII, use fast conversion
   WINHTTP_FLAG_ESCAPE_DISABLE        = $00000040;  // disable escaping
   WINHTTP_FLAG_ESCAPE_DISABLE_QUERY  = $00000080;  // if escaping enabled escape path part, but do not escape query
   WINHTTP_FLAG_BYPASS_PROXY_CACHE    = $00000100;  // add "pragma: no-cache" request header

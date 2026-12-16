@@ -449,7 +449,7 @@ template <typename State_>
 void testChildService(const std::shared_ptr<State_>& state) {
   std::shared_ptr<typename State_::Client> client = state->createClient();
 
-  // Test calling some of the parent methids via the a child client
+  // Test calling some of the parent methods via the a child client
   int32_t gen = client->getGeneration();
   int32_t newGen = client->incrementGeneration();
   BOOST_CHECK_EQUAL(gen + 1, newGen);

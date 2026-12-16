@@ -72,7 +72,7 @@ TEvhttpServer::TEvhttpServer(std::shared_ptr<TAsyncBufferProcessor> processor, i
 
   // Register a handler.  If you use the other constructor,
   // you will want to do this yourself.
-  // Don't forget to unregister before destorying this TEvhttpServer.
+  // Don't forget to unregister before destroying this TEvhttpServer.
   evhttp_set_cb(eh_, "/", request, (void*)this);
 }
 

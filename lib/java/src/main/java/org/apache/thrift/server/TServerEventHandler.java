@@ -29,7 +29,7 @@ import org.apache.thrift.transport.TTransport;
  * state).
  *
  * <p>TODO: It seems this is a custom code entry point created for some resource management purpose
- * in hive. But when looking into hive code, we see that the argments of TProtocol and TTransport
+ * in hive. But when looking into hive code, we see that the arguments of TProtocol and TTransport
  * are never used. We probably should remove these arguments from all the methods.
  */
 public interface TServerEventHandler {

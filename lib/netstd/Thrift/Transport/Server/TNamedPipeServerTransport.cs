@@ -164,7 +164,7 @@ namespace Thrift.Transport.Server
             var options = _asyncMode ? PipeOptions.Asynchronous : PipeOptions.None;
 
 
-            // TODO: "CreatePipeNative" ist only a workaround, and there are have basically two possible outcomes:
+            // TODO: "CreatePipeNative" is only a workaround, and there are have basically two possible outcomes:
             // - once NamedPipeServerStream() gets a CTOR that supports pipesec, remove CreatePipeNative()
             // - if 31190 gets resolved before, use _stream.SetAccessControl(pipesec) instead of CreatePipeNative()
             // EITHER WAY,

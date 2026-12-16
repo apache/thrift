@@ -48,7 +48,7 @@ handle_event(Event, State) -> [Event] ++ State.
 -define(start_array, 16#5B).
 -define(end_array, 16#5D).
 
-%% kv seperator
+%% kv separator
 -define(comma, 16#2C).
 -define(doublequote, 16#22).
 -define(singlequote, 16#27).

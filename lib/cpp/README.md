@@ -97,7 +97,7 @@ http://monkey.org/~provos/libevent/
 
 ## Windows version compatibility
 
-The Thrift library targets Windows 7 or latter versions. The supports for windows XP and Vista are avaiable until 0.12.0.
+The Thrift library targets Windows 7 or latter versions. The supports for windows XP and Vista are available until 0.12.0.
 
 ## Thrift and the VCPKG Package manager
 
@@ -217,7 +217,7 @@ this signal would kill the application.
 
 ## How to run test client/server in SSL mode
 
-The server and client expects the followings from the directory /test/
+The server and client expects the following from the directory /test/
 
 - keys/server.crt
 - keys/server.key
@@ -226,7 +226,7 @@ The server and client expects the followings from the directory /test/
 The file names are hard coded in the source code. You need to create these
 certificates before you can run the test code in SSL mode. Make sure
 "keys/server.crt" names the host the client connects to; for "localhost",
-at least one of the followings,
+at least one of the following,
 
 - subjectAltName, DNS localhost
 - common name,    localhost (only for a certificate without DNS subjectAltName)
@@ -393,7 +393,7 @@ Support for Windows XP/Vista has been dropped.
 
 Support for C++03/C++98 has been dropped.  Use version 0.12.0 to support that
 language level.  As a consequence, boost is no longer required as a runtime
-library depenedency, but is is still required to build the runtime library
+library dependency, but is is still required to build the runtime library
 and to run the unit tests.  We will work towards removing boost as a
 build dependency for folks who just want to build the runtime and not
 run the tests.  This means the header thrift/stdcxx.h has been removed and

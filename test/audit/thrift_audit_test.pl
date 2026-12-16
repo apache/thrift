@@ -25,7 +25,7 @@
 #break5- member field type changed in test_struct1(bool to list<bool>)
 #break6-  Field type changed in test_struct2 (list<double> to list<i16>)
 #break7 - requiredness removed in struct6
-#break8 - requiredness addedd in struct5
+#break8 - requiredness added in struct5
 #break9 - Struct field removed from struct1
 #break10 - Struct field removed from struct2 id = 1
 #break11 - Struct field removed from struct3 last id
@@ -45,8 +45,8 @@
 #break25 - changed inheritance of derived2.
 #break26 - Field type changed in base_function1 argument id=3
 #break27 - argument changed base_function2 list<enum1> to list<enum3> id =8
-#break28- derived1_function5 arguement type changed map<i64, double> to list<i64>
-#break29 - base_function2 arguemnt type changed list<string> to string
+#break28- derived1_function5 argument type changed map<i64, double> to list<i64>
+#break29 - base_function2 argument type changed list<string> to string
 #break30- derived1_function6 argument changed struct1 to map<struct1,struct1>
 #break31 - Exception removed to base_function2
 #break32- Exception1 field type changed for id =1

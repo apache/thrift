@@ -306,7 +306,7 @@ class TCompactProtocolTest extends TestCase
         $protocol = new TCompactProtocol($transport);
 
         $expectedWriteArgs = [
-            [pack('C', self::PROTOCOL_ID)], #protocal id
+            [pack('C', self::PROTOCOL_ID)], #protocol id
             [pack('C', self::VERSION | ($type << TCompactProtocol::TYPE_SHIFT_AMOUNT))], #version
             ["\x01"], #seqid
             ["\x08"], #field name length

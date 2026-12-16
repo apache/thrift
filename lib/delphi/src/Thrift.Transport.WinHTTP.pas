@@ -335,7 +335,7 @@ begin
     else raise TTransportExceptionInterrupted.Create( sMsg);
   end;
 
-  // we're about to receive a new message, so reset everyting
+  // we're about to receive a new message, so reset everything
   ResetMessageSizeAndConsumedBytes(-1);
   EnsureSuccessHttpStatus(http);  // throws if not
   FInputStream := THTTPResponseStream.Create( http);

@@ -24,7 +24,7 @@
 #include "thrift/parse/t_type.h"
 
 /**
- * A typedef is a mapping from a symbolic name to another type. In dymanically
+ * A typedef is a mapping from a symbolic name to another type. In dynamically
  * typed languages (i.e. php/python) the code generator can actually usually
  * ignore typedefs and just use the underlying type directly, though in C++
  * the symbolic naming can be quite useful for code clarity.

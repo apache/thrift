@@ -990,7 +990,7 @@ begin
     result := StrToInt64(str);
   except
     on e:Exception do begin
-      raise TProtocolExceptionInvalidData.Create('Bad data encounted in numeric data ('+str+') ('+e.Message+')');
+      raise TProtocolExceptionInvalidData.Create('Bad data encountered in numeric data ('+str+') ('+e.Message+')');
     end;
   end;
 end;
@@ -1015,7 +1015,7 @@ begin
     then Exit( Math.NegInfinity);
 
     if not TryStrToFloat( str, dub, INVARIANT_CULTURE)
-    then raise TProtocolExceptionInvalidData.Create('Bad data encounted in numeric data ('+str+')');
+    then raise TProtocolExceptionInvalidData.Create('Bad data encountered in numeric data ('+str+')');
 
     if not FContext.EscapeNumbers()
     and not Math.IsNaN(dub)
@@ -1034,7 +1034,7 @@ begin
 
   str := ReadJSONNumericChars;
   if not TryStrToFloat( str, result, INVARIANT_CULTURE)
-  then raise TProtocolExceptionInvalidData.Create('Bad data encounted in numeric data ('+str+')');
+  then raise TProtocolExceptionInvalidData.Create('Bad data encountered in numeric data ('+str+')');
 end;
 
 

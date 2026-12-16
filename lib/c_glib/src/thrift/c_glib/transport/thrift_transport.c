@@ -243,7 +243,7 @@ thrift_transport_countConsumedMessageBytes(ThriftTransport *transport, glong num
   return TRUE;
 }
 
-/* property accesor */
+/* property accessor */
 void
 thrift_transport_get_property(GObject *object, guint property_id,
 		              GValue *value, GParamSpec *pspec)

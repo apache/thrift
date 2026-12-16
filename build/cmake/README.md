@@ -10,7 +10,7 @@ becomes required. The other aspect to simplify the release process and
 package generation process.
 
 As nice side benefit of CMake is the generation of development environment
-specific soultion files. => No solution files within source tree.
+specific solution files. => No solution files within source tree.
 
 ## Prerequisites
 

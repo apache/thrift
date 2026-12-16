@@ -201,7 +201,7 @@ class Main {
         }
 
 
-        // optinal layered transport
+        // optional layered transport
         if ( framed) {
             trace("- framed transport");
             transport = new TFramedTransport(transport);

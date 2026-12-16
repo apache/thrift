@@ -33,7 +33,7 @@ using namespace apache::thrift::protocol;
 
 void usage() {
   fprintf(stderr,
-      "usage: thrift_dump {-b|-f|-s} < input > ouput\n"
+      "usage: thrift_dump {-b|-f|-s} < input > output\n"
       "  -b TBufferedTransport messages\n"
       "  -f TFramedTransport messages\n"
       "  -s Raw structures\n");

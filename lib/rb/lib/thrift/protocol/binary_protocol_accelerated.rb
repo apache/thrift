@@ -20,7 +20,7 @@
 
 =begin
 The only change required for a transport to support BinaryProtocolAccelerated is to implement 2 methods:
-  * borrow(size), which takes an optional argument and returns atleast _size_ bytes from the transport,
+  * borrow(size), which takes an optional argument and returns at least _size_ bytes from the transport,
                   or the default buffer size if no argument is given
   * consume!(size), which removes size bytes from the front of the buffer
 

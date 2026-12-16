@@ -101,7 +101,7 @@ IDL files, as there is no facility to generate them from a service implementatio
 Implement the Service
 ---------------------
 
-The tutorial comprises serveral functions: `add`, `ping`, `zip`, and `calculate`.
+The tutorial comprises several functions: `add`, `ping`, `zip`, and `calculate`.
 Each translated IDL file generates three packages for every service. In the case of
 the tutorial file, the relevant packages are:
 
@@ -177,7 +177,7 @@ Run a Server for the Service
 
 The actual service name, as specified in the `def-service` form in `tutorial.lisp`, is `calculator`. 
 Each service definition defines a global variable with the service name and binds it to a
-service instance whch describes the operations.
+service instance which describes the operations.
 
 In order to start a service, specify a location and the service instance. 
 

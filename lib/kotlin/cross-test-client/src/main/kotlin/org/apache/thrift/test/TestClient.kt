@@ -325,8 +325,8 @@ class TestClient : CliktCommand() {
                     returnCode = returnCode or ERR_STRUCTS
                     println("*** FAILURE ***\n")
                 }
-                /** EXECPTION TEST */
-                /** EXECPTION TEST */
+                /** EXCEPTION TEST */
+                /** EXCEPTION TEST */
                 val pair2 = exceptionTest(testClient, returnCode)
                 returnCode = pair2.first
                 testClient = pair2.second

@@ -37,7 +37,7 @@ namespace concurrency {
  * operations.
  *
  * Note the Monitor can create a new, internal mutex; alternatively, a
- * separate Mutex can be passed in and the Monitor will re-use it without
+ * separate Mutex can be passed in and the Monitor will reuse it without
  * taking ownership.  It's the user's responsibility to make sure that the
  * Mutex is not deallocated before the Monitor.
  *

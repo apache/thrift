@@ -215,7 +215,7 @@ class TServerSocket(TSocketBase, TServerTransportBase):
         if not self.handle:
             self._backlog = backlog
         else:
-            # We cann't update backlog when it is already listening, since the
+            # We can't update backlog when it is already listening, since the
             # handle has been created.
             logger.warning('You have to set backlog before listen.')
 

@@ -404,7 +404,7 @@ private:
   bool gen_no_client_completion_;
 
   /**
-   * True if we should omit generating the default opeartors ==, != and <.
+   * True if we should omit generating the default operators ==, != and <.
    */
   bool gen_no_default_operators_;
 
@@ -2999,7 +2999,7 @@ void t_cpp_generator::generate_service_client(t_service* tservice, string style)
     generate_java_doc(f_header_, *f_iter);
     indent(f_header_) << function_signature(*f_iter, ifstyle)
                       << " override;" << '\n';
-    // TODO(dreiss): Use private inheritance to avoid generating thise in cob-style.
+    // TODO(dreiss): Use private inheritance to avoid generating this in cob-style.
     if (style == "Concurrent" && !(*f_iter)->is_oneway()) {
       // concurrent clients need to move the seqid from the send function to the
       // recv function.  Oneway methods don't have a recv function, so we don't need to
@@ -5034,7 +5034,7 @@ string t_cpp_generator::function_signature(t_function* tfunction,
  * Renders a field list
  *
  * @param tstruct The struct definition
- * @return Comma sepearated list of all field names in that struct
+ * @return Comma separated list of all field names in that struct
  */
 string t_cpp_generator::argument_list(t_struct* tstruct, bool name_params, bool start_comma) {
   string result = "";

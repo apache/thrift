@@ -1600,7 +1600,7 @@ void t_go_generator::generate_go_struct_definition(ostream& out,
       tags["db"]=escape_string((*m_iter)->get_name());
 
       // Only add the `omitempty` tag if this field is optional and has no default value.
-      // Otherwise a proper value like `false` for a bool field will be ommitted from
+      // Otherwise a proper value like `false` for a bool field will be omitted from
       // the JSON output since Go Marshal won't output `zero values`.
       bool has_default = (*m_iter)->get_value();
       bool is_optional = (*m_iter)->get_req() == t_field::T_OPTIONAL;
@@ -4744,7 +4744,7 @@ string t_go_generator::module_name(t_type* ttype) {
 }
 
 /**
- * Converts the parse type to a go tyoe
+ * Converts the parse type to a go type
  */
 string t_go_generator::type_to_enum(t_type* type) {
   type = get_true_type(type);

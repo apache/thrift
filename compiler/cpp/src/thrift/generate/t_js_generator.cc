@@ -3330,7 +3330,7 @@ bool t_js_generator::find_field(const std::vector<t_field*>& fields, const std::
 }
 
 /**
- * Given a vector of fields, generate a valid identifier name that does not conflict with avaliable field names
+ * Given a vector of fields, generate a valid identifier name that does not conflict with available field names
  */
 std::string t_js_generator::next_identifier_name(const std::vector<t_field*>& fields, const std::string& base_name) {
   // Search through fields until a match is not found, if a match is found prepend "_" to the identifier name

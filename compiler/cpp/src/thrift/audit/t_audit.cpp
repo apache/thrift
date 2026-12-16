@@ -131,7 +131,7 @@ void compare_enums(const std::vector<t_enum*>& newEnumList, const std::vector<t_
    }
 }
 
-//This function returns 'true' if the two arguements are of same types.
+//This function returns 'true' if the two arguments are of same types.
 //Returns false if they are of different type
 bool compare_type(t_type* newType, t_type* oldType)
 {
