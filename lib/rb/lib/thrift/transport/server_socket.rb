@@ -19,6 +19,7 @@
 # under the License.
 #
 
+require "io/wait"
 require "socket"
 
 module Thrift
@@ -43,8 +44,14 @@ module Thrift
     end
 
     def accept
-      unless @handle.nil?
-        sock = @handle.accept
+      handle = @handle
+      unless handle.nil?
+        # On Ruby 3.0, TCPServer#accept can keep waiting after another thread
+        # closes the socket. From Ruby 3.4 it can take a connection and
+        # then raise IOError for the close, losing it (Ruby bug #22286).
+        until (sock = handle.accept_nonblock(exception: false)) != :wait_readable
+          handle.wait_readable
+        end
         begin
           sock.setsockopt(::Socket::IPPROTO_TCP, ::Socket::TCP_NODELAY, 1)
         rescue SystemCallError

@@ -44,7 +44,7 @@ describe "Thrift::ServerSocket" do
       @socket.listen
       sock = double("sock")
       expect(sock).to receive(:setsockopt).with(Socket::IPPROTO_TCP, Socket::TCP_NODELAY, 1)
-      expect(handle).to receive(:accept).and_return(sock)
+      expect(handle).to receive(:accept_nonblock).with(exception: false).and_return(sock)
       trans = double("Socket")
       expect(Thrift::Socket).to receive(:new).and_return(trans)
       expect(trans).to receive(:timeout=).with(Thrift::BaseServerTransport::DEFAULT_CLIENT_TIMEOUT)
@@ -59,7 +59,7 @@ describe "Thrift::ServerSocket" do
       sock = double("sock")
       # macOS rejects setsockopt with EINVAL once the peer has reset the connection.
       expect(sock).to receive(:setsockopt).with(Socket::IPPROTO_TCP, Socket::TCP_NODELAY, 1).and_raise(Errno::EINVAL)
-      allow(handle).to receive(:accept).and_return(sock)
+      allow(handle).to receive(:accept_nonblock).with(exception: false).and_return(sock)
 
       transport = @socket.accept
 
@@ -88,7 +88,7 @@ describe "Thrift::ServerSocket" do
 
       sock = double("sock", closed?: false)
       allow(sock).to receive(:setsockopt)
-      allow(handle).to receive(:accept).and_return(sock)
+      allow(handle).to receive(:accept_nonblock).with(exception: false).and_return(sock)
 
       transport = @socket.accept
       expect(transport.timeout).to eq(Thrift::BaseServerTransport::DEFAULT_CLIENT_TIMEOUT)

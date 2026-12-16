@@ -87,7 +87,7 @@ describe "UNIXSocket" do
       expect(UNIXServer).to receive(:new).with(@path).and_return(handle)
       @socket.listen
       sock = double("sock")
-      expect(handle).to receive(:accept).and_return(sock)
+      expect(handle).to receive(:accept_nonblock).with(exception: false).and_return(sock)
       trans = double("UNIXSocket")
       expect(Thrift::UNIXSocket).to receive(:new).and_return(trans)
       expect(trans).to receive(:timeout=).with(Thrift::BaseServerTransport::DEFAULT_CLIENT_TIMEOUT)
