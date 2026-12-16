@@ -162,10 +162,21 @@ jobs:
         with:
           persist-credentials: false
 
+      # On macos-15-intel Homebrew builds some formulae from source, automake
+      # from its tarball on the GNU mirrors, and a mirror that stalls held brew
+      # for twelve minutes or more, or until the job timed out. The action
+      # gives every brew install a budget and retries a stalled or failed one.
+      # At the action's defaults all three attempts fit inside the step
+      # timeout, which is the backstop, so a run that exceeds it fails here
+      # with the attempts in the log, not as a cancelled job.
       - name: Install dependencies
-        run: |
-          brew install automake bison libtool pkg-config
-          echo "$(brew --prefix bison)/bin" >> $GITHUB_PATH
+        uses: $/.github/actions/brew-install
+        timeout-minutes: 14
+        with:
+          packages: automake bison libtool pkg-config
+
+      - name: Put Homebrew's bison on the PATH
+        run: echo "$(brew --prefix bison)/bin" >> $GITHUB_PATH
 
       - name: Run bootstrap
         run: ./bootstrap.sh
@@ -930,16 +941,24 @@ jobs:
         python-version: ${{ fromJSON(github.event_name == 'push' && github.repository == 'apache/thrift' && '["3.10", "3.11", "3.12", "3.13", "3.14"]' || '["3.10", "3.14"]') }}
       fail-fast: false
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    # Room for the brew install retries: a success on the third attempt can
+    # take 12.8 minutes, and the rest of the job has taken up to 10.2 on
+    # macos-15-intel.
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
+      # Budget and retries as in compiler-macos.
       - name: Install dependencies
-        run: |
-          brew install automake bison libtool pkg-config
-          echo "$(brew --prefix bison)/bin" >> $GITHUB_PATH
+        uses: $/.github/actions/brew-install
+        timeout-minutes: 14
+        with:
+          packages: automake bison libtool pkg-config
+
+      - name: Put Homebrew's bison on the PATH
+        run: echo "$(brew --prefix bison)/bin" >> $GITHUB_PATH
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
