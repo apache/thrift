@@ -161,13 +161,19 @@ module Thrift
       end
 
       def ensure_closed
-        kill_worker_threads if @worker_threads
+        # The IO thread first: it starts the workers.
         if @iom_thread&.alive?
           @iom_thread.kill
           @iom_thread.join
         end
+        kill_worker_threads if @worker_threads
+        # An IO thread stopped before it reached run has not released shutdown.
+        @shutdown_queue.push :shutdown
         close_connections
         close_signal_pipes
+        # A worker the IO thread started as it was stopped is in no list. It
+        # finds its connections closed, and then stops at one of these.
+        @num_threads.times { @worker_queue.push [:shutdown] }
       end
 
       private
@@ -187,7 +193,9 @@ module Thrift
             next
           end
           if rd.delete @signal_pipes[0]
-            break if read_signals == :shutdown
+            # ensure_closed stops this thread only once the signals it has
+            # taken are kept. The pipe is readable, so nothing here waits.
+            break if Thread.handle_interrupt(Object => :never) { read_signals } == :shutdown
           end
           rd.each do |fd|
             read_connection fd
