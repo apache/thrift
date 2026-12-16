@@ -106,7 +106,10 @@ module Thrift
         @server_transport.close
         # On macOS, data arriving after shutdown(:RD) resets the connection.
         # Wake only readers, leaving running calls free to send their replies.
-        @reading.each_key { |client| shutdown_socket(client, :RD) }
+        @reading.each do |client, idle|
+          close_tls(client) if idle
+          shutdown_socket(client, :RD)
+        end
         # The handler calling shutdown can only finish after we return.
         own = @connections.value?(Thread.current) ? 1 : 0
         while @connections.size > own
@@ -135,8 +138,9 @@ module Thrift
           client.on_read = ->(reading) { track_read(client, reading) }
         else
           # Other transports, including Socket subclasses with their own read,
-          # only have to provide to_io to wake a reader.
-          @reading[client] = true
+          # only have to provide to_io to wake a reader. They may be running
+          # a call, so they count as readers that are not known to be idle.
+          @reading[client] = false
         end
       end
       loop do
@@ -184,6 +188,24 @@ module Thrift
     # Closes the server transport, which shutdown may be closing as well.
     def close_server_transport
       @lock.synchronize { @server_transport.close }
+    end
+
+    # Sends close_notify on a TLS connection that waits for a request, so the
+    # client sees it end cleanly. Otherwise OpenSSL answers the end of stream
+    # that shutdown(:RD) causes with a decode_error alert. Once close_notify
+    # is out, OpenSSL sends no other alert.
+    def close_tls(client)
+      io = client.handle
+      return unless defined?(OpenSSL::SSL::SSLSocket) && io.is_a?(OpenSSL::SSL::SSLSocket)
+
+      # close_write does not wait for the client's reply. The openssl gem
+      # added it in 3.3, which Ruby 3.4 bundles; older gems have only the
+      # private method it calls. Drop the fallback once Ruby 3.4 is the floor.
+      if io.respond_to?(:close_write)
+        io.close_write
+      else
+        io.__send__(:stop)
+      end
     end
 
     def shutdown_socket(client, how)

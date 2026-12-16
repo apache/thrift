@@ -924,6 +924,23 @@ describe "Server" do
       end
     end
 
+    class EphemeralSSLServerSocket < Thrift::SSLServerSocket
+      def initialize(ready)
+        keys = File.expand_path("../../../test/keys", __dir__)
+        context = OpenSSL::SSL::SSLContext.new.tap do |ctx|
+          ctx.cert = OpenSSL::X509::Certificate.new(File.read(File.join(keys, "server.crt")))
+          ctx.key = OpenSSL::PKey.read(File.read(File.join(keys, "server.key")))
+        end
+        super("127.0.0.1", 0, context)
+        @ready = ready
+      end
+
+      def listen
+        super
+        @ready << handle.to_io.addr[1]
+      end
+    end
+
     before(:each) do
       @threads = ThreadGroup.new
       @ready = Queue.new
@@ -1181,6 +1198,28 @@ describe "Server" do
           expect_serve_returned(server_thread)
           expect(handler.join(2)).to equal(handler) unless handler == server_thread
           expect(@log.string).not_to include("ERROR")
+        end
+
+        it "ends an idle TLS connection with a close_notify" do
+          @server_transport = EphemeralSSLServerSocket.new(@ready)
+          reads = Queue.new
+          allow(server).to receive(:track_read).and_wrap_original do |track, client, reading|
+            track.call(client, reading).tap { reads << true if reading }
+          end
+          server_thread, port = start_server(server)
+          client = OpenSSL::SSL::SSLSocket.new(connect(port))
+          Timeout.timeout(2) { client.connect }
+          client.write("ping")
+          @release << :reply
+          expect(Timeout.timeout(2) { client.read(4) }).to eq("pong")
+          # The handler has started reading the next request.
+          2.times { Timeout.timeout(2) { reads.pop } }
+
+          Timeout.timeout(2) { server.shutdown(0) }
+
+          # A connection that ends without close_notify raises SSLError.
+          expect { Timeout.timeout(2) { client.sysread(4) } }.to raise_error(EOFError)
+          expect_serve_returned(server_thread)
         end
 
         it "closes an idle connection whose socket class reads by itself" do
