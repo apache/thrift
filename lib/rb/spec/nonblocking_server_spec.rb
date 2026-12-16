@@ -461,10 +461,10 @@ describe "NonblockingServer" do
 
     it "continues closing remaining signal pipes when one close raises" do
       io_manager = build_io_manager
-      pipe_a = double("pipe_a", closed?: false)
-      pipe_b = double("pipe_b", closed?: false, close: nil)
+      pipe_a = double("pipe_a", closed?: false, close: nil)
+      pipe_b = double("pipe_b", closed?: false)
 
-      allow(pipe_a).to receive(:close).and_raise(IOError)
+      allow(pipe_b).to receive(:close).and_raise(IOError)
 
       io_manager.instance_variable_set(:@signal_pipes, [pipe_a, pipe_b])
       io_manager.instance_variable_set(:@worker_threads, [])
@@ -473,6 +473,48 @@ describe "NonblockingServer" do
 
       expect(pipe_a).to have_received(:close)
       expect(pipe_b).to have_received(:close)
+    end
+
+    # Runs the block once, right after the first of the two signal pipe ends
+    # is closed, and returns what the block raised.
+    def between_signal_pipe_closes(io_manager, &block)
+      error = nil
+      called = false
+      io_manager.instance_variable_get(:@signal_pipes).each do |pipe|
+        allow(pipe).to receive(:close).and_wrap_original do |close|
+          close.call
+          next if called
+
+          called = true
+          begin
+            block.call
+          rescue => e
+            error = e
+          end
+        end
+      end
+      -> { error }
+    end
+
+    it "lets shutdown return while forced cleanup is closing the signal pipe" do
+      io_manager = build_io_manager
+      io_manager.instance_variable_set(:@worker_threads, [])
+      error = between_signal_pipe_closes(io_manager) { io_manager.shutdown }
+
+      io_manager.ensure_closed
+
+      expect(error.call).to be_nil
+    end
+
+    it "raises IOError, which serve expects, for a connection added while shutdown closes the signal pipe" do
+      io_manager = build_io_manager
+      # the IO thread's answer to the shutdown signal
+      io_manager.instance_variable_get(:@shutdown_queue).push(true)
+      error = between_signal_pipe_closes(io_manager) { io_manager.add_connection(double("connection")) }
+
+      io_manager.shutdown
+
+      expect(error.call).to be_a(IOError)
     end
 
     it "drops removed connections from bookkeeping" do

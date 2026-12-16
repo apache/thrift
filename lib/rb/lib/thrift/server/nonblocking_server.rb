@@ -156,8 +156,7 @@ module Thrift
         return if stopped
 
         @shutdown_queue.pop
-        @signal_pipes[0].close
-        @signal_pipes[1].close
+        close_signal_pipes
         @logger.debug "#{self} is shutting down, goodbye"
       end
 
@@ -382,8 +381,11 @@ module Thrift
         @buffers.clear
       end
 
+      # The write end first: a write after it is closed raises IOError, which
+      # callers expect, while a write to a pipe without a reader raises
+      # Errno::EPIPE.
       def close_signal_pipes
-        @signal_pipes.each do |pipe|
+        @signal_pipes.reverse_each do |pipe|
           pipe.close unless pipe.closed?
         rescue IOError
         end
