@@ -103,10 +103,18 @@ module Thrift
         @max_frame_size = max_frame_size
         @connections = []
         @buffers = Hash.new { |h, k| h[k] = Bytes.empty_byte_buffer }
-        # Frames of each connection that the workers have not finished.
-        @frames_in_progress = Hash.new(0)
+        # Connections with a frame that the workers have not finished. They
+        # have one frame of a connection at a time, so that its replies keep
+        # their order and the frames held for it are bounded.
+        @frames_in_progress = {}
+        # The complete frames of each connection that wait for its frame in
+        # progress.
+        @waiting_frames = {}
         # Connections whose stream ended before the workers finished their frames.
         @ended_connections = {}
+        # Set at shutdown and in forced cleanup: from then on no frame starts.
+        @stopping = false
+        # Guards the three hashes and the flag above.
         @frames_lock = Mutex.new
         @signal_queue = Queue.new
         @signal_pipes = IO.pipe
@@ -151,7 +159,7 @@ module Thrift
             stopped = true
           end
           # After the signal, so that closing connections does not delay it.
-          discarded.each { |fd| frame_done(fd) }
+          discarded.each { |fd| frame_done(fd, discarded: true) }
         end
         return if stopped
 
@@ -161,6 +169,9 @@ module Thrift
       end
 
       def ensure_closed
+        # Before the workers are killed, so that a killed worker hands on no
+        # frame and no other worker starts one.
+        stop_starting_frames
         # The IO thread first: it starts the workers.
         if @iom_thread&.alive?
           @iom_thread.kill
@@ -185,7 +196,11 @@ module Thrift
           # A worker closes its connection when writing a reply fails.
           @connections.reject(&:open?).each { |fd| remove_connection fd }
           begin
-            rd, = select([@signal_pipes[0], *@connections])
+            # A connection is not read while it has complete frames waiting
+            # for its frame in progress: the kernel holds what it sends, and
+            # TCP flow control slows the client.
+            waiting = @frames_lock.synchronize { @waiting_frames.keys }
+            rd, = select([@signal_pipes[0], *(@connections - waiting)])
           rescue IOError, Errno::EBADF
             # A worker closed a connection while select waited on it. Drop it and
             # select again; an error with every connection open is not that.
@@ -203,9 +218,12 @@ module Thrift
             remove_connection fd
           end
         end
-        # This thread queues every frame, so none arrives after this. Taking
-        # them also takes the stop commands shutdown queued, so queue new ones.
-        take_queued_frames.each { |fd| frame_done(fd) }
+        stop_starting_frames
+        # A worker queues only a waiting frame, and this thread has stopped
+        # reading, so no frame is queued after this. Taking the queued ones
+        # also takes the stop commands shutdown queued, so queue new ones. A
+        # worker that takes a frame meanwhile discards it too.
+        take_queued_frames.each { |fd| frame_done(fd, discarded: true) }
         @num_threads.times { @worker_queue.push [:shutdown] }
         join_worker_threads(@shutdown_timeout)
       ensure
@@ -220,9 +238,7 @@ module Thrift
         return if data.is_a?(Symbol) # :wait_readable or :wait_writable
         buf = @buffers[fd]
         buf << data
-        # Take each complete frame from an offset and drop them from the
-        # buffer once at the end: removing every frame from the front would
-        # move the rest of the buffer once per frame.
+        # Find where the complete frames end, without copying them.
         offset = 0
         while buf.bytesize - offset >= 4
           # Refuse the size before collecting the frame: the four-byte length
@@ -236,13 +252,40 @@ module Thrift
             return remove_connection(fd)
           end
           break if buf.bytesize - offset < size + 4
-          frame = buf.byteslice(offset, size + 4)
           offset += size + 4
-          @logger.debug "#{self} is processing a frame"
-          @frames_lock.synchronize { @frames_in_progress[fd] += 1 }
-          @worker_queue.push [:frame, fd, frame]
         end
-        buf.slice!(0, offset) if offset > 0
+        return if offset == 0
+
+        # Only part of a frame is left: keep none of the bytes before it, so
+        # that an idle connection holds no copy of a frame it has sent.
+        if offset == buf.bytesize
+          @buffers.delete fd
+        else
+          # A copy, so that the tail does not share the larger string it came from.
+          @buffers[fd] = Bytes.empty_byte_buffer << buf.byteslice(offset..)
+          buf = buf.byteslice(0, offset)
+        end
+        queue_frames fd, Frames.new(buf)
+      end
+
+      # Hands the first of the frames to the workers, unless they have a frame
+      # of the connection, and keeps the others waiting for it.
+      def queue_frames(fd, frames)
+        handed_on = @frames_lock.synchronize do
+          in_progress = @frames_in_progress.key?(fd)
+          # A worker, or shutdown, closed it after its last frame.
+          return remove_connection(fd) unless in_progress || fd.open?
+
+          unless in_progress
+            @frames_in_progress[fd] = true
+            @worker_queue.push [:frame, fd, frames.shift]
+          end
+          # It has none waiting: it is read only then.
+          @waiting_frames[fd] = frames unless frames.empty?
+          !in_progress
+        end
+        # Outside the lock, which the workers and cleanup need.
+        @logger.debug "#{self} is processing a frame" if handed_on
       end
 
       def spin_worker_threads
@@ -256,8 +299,29 @@ module Thrift
       def spin_thread(index)
         Worker.new(
           @processor, @transport_factory, @protocol_factory, @logger, @worker_queue,
-          method(:frame_done), method(:close_connection),
+          method(:start_frame?), method(:frame_done), method(:close_connection),
         ).spawn(index)
+      end
+
+      # From here on no frame starts. Frames that wait behind one in progress
+      # are discarded like queued ones: their connection closes once the frame
+      # in progress has replied.
+      def stop_starting_frames
+        @frames_lock.synchronize do
+          @stopping = true
+          @waiting_frames.each_key { |fd| @ended_connections[fd] = true }
+          @waiting_frames.clear
+        end
+      end
+
+      # Called by a worker that has taken a frame off the queue. False once
+      # frames that have not started are discarded: no reply follows such a
+      # frame, so its connection is closed.
+      def start_frame?(fd)
+        @frames_lock.synchronize do
+          fd.close if @stopping
+          !@stopping
+        end
       end
 
       # Stops reading a connection whose stream has ended, and closes it once
@@ -289,37 +353,70 @@ module Thrift
         end
       end
 
-      # Called by a worker once it has processed a frame of the connection.
-      def frame_done(fd)
-        @frames_lock.synchronize do
-          next if (@frames_in_progress[fd] -= 1) > 0
+      # Called by a worker once it has processed a frame of the connection,
+      # and by shutdown for a frame it discards. The next waiting frame of the
+      # connection goes to the workers from here, without a turn of the IO
+      # thread. No reply follows a discarded frame, so its connection is
+      # closed and the frames that wait behind it are dropped.
+      def frame_done(fd, discarded: false)
+        read_again = @frames_lock.synchronize do
+          frames = @waiting_frames[fd]
+          # A connection that a worker closed gets no more frames, and none is
+          # handed on once the server is stopping.
+          if frames && !discarded && !@stopping && fd.open?
+            frame = frames.shift
+            @waiting_frames.delete fd if frames.empty?
+            # Queued inside the lock, so that shutdown, once it has cleared
+            # the waiting frames, finds every frame in the queue.
+            @worker_queue.push [:frame, fd, frame]
+            next frames.empty?
+          end
 
+          @waiting_frames.delete fd
           @frames_in_progress.delete fd
-          fd.close if @ended_connections.delete fd
+          if @ended_connections.key?(fd) || discarded
+            # Closed before it is forgotten, so that a worker killed in between
+            # leaves it where close_connections finds it.
+            fd.close
+            @ended_connections.delete fd
+          end
+          !frames.nil?
         end
+        # Outside the lock, so that no worker holds it while it signals.
+        wake_io_thread if read_again
       end
 
       # Called by a worker that cannot decode a frame. Closing now makes the
-      # workers skip the connection's queued frames. The wake-up must not
-      # block: at shutdown this thread stops reading the pipe.
+      # workers skip the connection's queued frames.
       def close_connection(fd)
         fd.close
+        wake_io_thread
+      end
+
+      # Makes the IO thread look at its connections again: it drops the closed
+      # ones and reads those that no longer have frames waiting. The write
+      # must not block: at shutdown the IO thread stops reading the pipe.
+      def wake_io_thread
         @signal_pipes[1].write_nonblock(" ", exception: false)
+      rescue IOError, Errno::EPIPE
+        # shutdown has closed the signal pipe
       end
 
       def signal(msg)
         @signal_queue << msg
-        @signal_pipes[1].write " "
+        # Never wait for room: a full pipe already wakes the IO thread, which
+        # then takes every queued signal, and once shutdown has stopped the IO
+        # thread nothing reads the pipe.
+        @signal_pipes[1].write_nonblock(" ", exception: false)
       end
 
       def read_signals
-        # clear the signal pipe
-        # note that since read_nonblock is broken in jruby,
-        # we can only read up to a set number of signals at once
-        sigstr = @signal_pipes[0].readpartial(1024)
-        # now read the signals
+        # Clear the signal pipe, then take every queued signal, however many
+        # bytes were read: a signal whose byte did not fit in a full pipe has
+        # none of its own, and a byte from wake_io_thread has no signal.
+        @signal_pipes[0].readpartial(1024)
         begin
-          sigstr.length.times do
+          loop do
             signal, obj = @signal_queue.pop(true)
             case signal
             when :connection
@@ -331,10 +428,6 @@ module Thrift
           end
         rescue ThreadError
           # out of signals
-          # note that in a perfect world this would never happen, since we're
-          # only reading the number of signals pushed on the pipe, but given the lack
-          # of locks, in theory we could clear the pipe/queue while a new signal is being
-          # placed on the pipe, at which point our next read_signals would hit this error
         end
       end
 
@@ -382,9 +475,11 @@ module Thrift
           end
           @connections.clear
           @ended_connections.clear
-          # Counts no worker will report: frames still queued when the IO
-          # thread failed, and frames of workers killed before reporting.
+          # Frames no worker will report: those still queued when the IO
+          # thread failed, and those of workers killed before reporting.
           @frames_in_progress.clear
+          @waiting_frames.clear
+          @worker_queue.clear
         end
         @buffers.clear
       end
@@ -399,13 +494,55 @@ module Thrift
         end
       end
 
+      # Complete frames, kept as the bytes they arrived in and cut out one at a
+      # time, so that many small frames take no more memory than their bytes.
+      class Frames # :nodoc:
+        def initialize(bytes)
+          @bytes = bytes
+          @offset = 0
+          @first = true
+        end
+
+        def empty?
+          @offset == @bytes.bytesize
+        end
+
+        # Removes and returns the first frame, with its four-byte size.
+        def shift
+          size = @bytes.byteslice(@offset, 4).unpack1("N") + 4
+          # A frame that is all there was is handed on as it is: some Rubies
+          # copy a short slice even when it covers the whole string.
+          if size == @bytes.bytesize
+            @offset = size
+            return @bytes
+          end
+
+          frame = @bytes.byteslice(@offset, size)
+          @offset += size
+          if empty?
+            # A string cut from the end of a longer one keeps all of it: copy
+            # the last frame.
+            frame = Bytes.empty_byte_buffer << frame
+          elsif @first && @bytes.bytesize > DEFAULT_BUFFER
+            # The first frame can be far longer than one read, of which the
+            # others are part: keep none of its bytes with them.
+            @bytes = Bytes.empty_byte_buffer << @bytes.byteslice(@offset..)
+            @offset = 0
+          end
+          @first = false
+          frame
+        end
+      end
+
       class Worker # :nodoc:
-        def initialize(processor, transport_factory, protocol_factory, logger, queue, frame_done, close_connection)
+        def initialize(processor, transport_factory, protocol_factory, logger, queue, start_frame, frame_done,
+                       close_connection)
           @processor = processor
           @transport_factory = transport_factory
           @protocol_factory = protocol_factory
           @logger = logger
           @queue = queue
+          @start_frame = start_frame
           @frame_done = frame_done
           @close_connection = close_connection
         end
@@ -430,8 +567,9 @@ module Thrift
             when :frame
               fd, frame = args
               begin
-                # A connection the server has closed gets no more replies.
-                next unless fd.open?
+                # A connection the server has closed gets no more replies, and
+                # no frame starts once the server is stopping.
+                next unless fd.open? && @start_frame.call(fd)
 
                 otrans = @transport_factory.get_transport(fd)
                 oprot = @protocol_factory.get_protocol(otrans)
@@ -442,8 +580,10 @@ module Thrift
               rescue StandardError, ScriptError, SystemStackError => e
                 # Writing a reply closes the connection when it fails, so an
                 # open one means the frame itself could not be decoded: end
-                # the connection, as the other servers do.
-                if (e.is_a?(TransportException) || e.is_a?(ProtocolException)) && fd.open?
+                # the connection, as the other servers do. A frame that ends
+                # before its message does raises EOFError from the memory
+                # buffer it is read from.
+                if (e.is_a?(TransportException) || e.is_a?(ProtocolException) || e.is_a?(EOFError)) && fd.open?
                   @close_connection.call(fd)
                   @logger.debug "Closed a connection after a frame that could not be decoded: #{e.inspect}"
                 else

@@ -431,6 +431,55 @@ describe "NonblockingServer" do
       )
     end
 
+    it "lets a worker close a connection after shutdown has closed the signal pipe" do
+      io_manager = build_io_manager
+      reader, writer = io_manager.instance_variable_get(:@signal_pipes)
+      connection = double("connection", close: nil)
+
+      reader.close # as shutdown does first
+      expect { io_manager.send(:close_connection, connection) }.not_to raise_error
+      writer.close
+      expect { io_manager.send(:close_connection, connection) }.not_to raise_error
+    ensure
+      io_manager&.ensure_closed
+    end
+
+    it "still closes an ended connection whose worker is killed while closing it" do
+      io_manager = build_io_manager
+      closing = Queue.new
+      connection = double("connection")
+      calls = 0
+      allow(connection).to receive(:close) do
+        calls += 1
+        if calls == 1
+          closing << true
+          sleep # the worker is killed here
+        end
+      end
+      io_manager.instance_variable_get(:@frames_in_progress)[connection] = 1
+      io_manager.instance_variable_get(:@ended_connections)[connection] = true
+
+      worker = Thread.new { io_manager.send(:frame_done, connection) }
+      Timeout.timeout(2) { closing.pop }
+      worker.kill.join
+      io_manager.instance_variable_set(:@worker_threads, [])
+      io_manager.ensure_closed
+
+      expect(connection).to have_received(:close).twice
+    end
+
+    it "does not wait for room in a full signal pipe" do
+      io_manager = build_io_manager
+      _, writer = io_manager.instance_variable_get(:@signal_pipes)
+      loop { break unless writer.write_nonblock(" " * 4096, exception: false).is_a?(Integer) }
+      connection = double("connection", close: nil)
+
+      Timeout.timeout(2) { io_manager.add_connection(connection) }
+      expect(io_manager.instance_variable_get(:@signal_queue).size).to eq(1)
+    ensure
+      io_manager&.ensure_closed
+    end
+
     it "closes tracked connections and signal pipes during forced cleanup" do
       io_manager = build_io_manager
       connection = double("connection", close: nil)
@@ -633,7 +682,7 @@ describe "NonblockingServer" do
     # applied here, to the declared size, and not only by the FramedTransport
     # the worker later reads the collected frame through.
     def connection_sending(bytes)
-      double("connection", close: nil, read_nonblock: bytes)
+      double("connection", close: nil, read_nonblock: bytes, open?: true)
     end
 
     def read_from(io_manager, connection)
@@ -679,6 +728,212 @@ describe "NonblockingServer" do
       expect(connection).not_to have_received(:close)
       expect(io_manager.instance_variable_get(:@connections)).to eq([connection])
       expect(frames_queued(io_manager)).to eq([[:frame, connection, frame]])
+    end
+
+    it "keeps only the bytes of the next frame once it has handed one to the workers" do
+      io_manager = build_io_manager(max_frame_size: 100)
+      frame = [100].pack("N") + ("y" * 100)
+      connection = connection_sending(frame + "\x00")
+
+      read_from(io_manager, connection)
+
+      expect(frames_queued(io_manager)).to eq([[:frame, connection, frame]])
+      expect(io_manager.instance_variable_get(:@buffers).fetch(connection)).to eq("\x00".b)
+    end
+
+    it "hands no frame to the workers for a connection closed since it was read" do
+      io_manager = build_io_manager
+      frame = [13].pack("N") + ("z" * 13)
+      connection = double("connection", read_nonblock: frame + "\x00", open?: false)
+
+      read_from(io_manager, connection)
+
+      expect(frames_queued(io_manager)).to be_empty
+      expect(io_manager.instance_variable_get(:@connections)).to be_empty
+      expect(io_manager.instance_variable_get(:@buffers)).to be_empty
+    end
+
+    def numbered_frames(count)
+      Array.new(count) { |i| [2].pack("N") + format("%02d", i) }
+    end
+
+    it "hands a connection's frames to the workers one at a time, each when the one before it is done" do
+      io_manager = build_io_manager
+      frames = numbered_frames(3)
+      connection = connection_sending(frames.join)
+
+      read_from(io_manager, connection)
+      expect(frames_queued(io_manager)).to eq([[:frame, connection, frames[0]]])
+      # The IO thread does not run in this example: a worker hands on the next frame.
+      io_manager.send(:frame_done, connection)
+      expect(frames_queued(io_manager)).to eq([[:frame, connection, frames[1]]])
+      io_manager.send(:frame_done, connection)
+      expect(frames_queued(io_manager)).to eq([[:frame, connection, frames[2]]])
+      io_manager.send(:frame_done, connection)
+      expect(frames_queued(io_manager)).to be_empty
+    end
+
+    def signal_pipe_readable?(io_manager)
+      !IO.select([io_manager.instance_variable_get(:@signal_pipes)[0]], nil, nil, 0).nil?
+    end
+
+    it "wakes the IO thread to read a connection again once the last frame it read is with the workers" do
+      io_manager = build_io_manager
+      connection = connection_sending(numbered_frames(3).join)
+
+      read_from(io_manager, connection)
+      io_manager.send(:frame_done, connection)
+      expect(io_manager.instance_variable_get(:@waiting_frames)).to include(connection)
+      expect(signal_pipe_readable?(io_manager)).to be(false)
+
+      io_manager.send(:frame_done, connection)
+      expect(io_manager.instance_variable_get(:@waiting_frames)).to be_empty
+      expect(signal_pipe_readable?(io_manager)).to be(true)
+    end
+
+    it "does not wake the IO thread after a frame with none waiting behind it" do
+      io_manager = build_io_manager
+      connection = connection_sending(numbered_frames(1).join)
+
+      read_from(io_manager, connection)
+      io_manager.send(:frame_done, connection)
+
+      expect(signal_pipe_readable?(io_manager)).to be(false)
+      expect(io_manager.instance_variable_get(:@frames_in_progress)).to be_empty
+    end
+
+    it "drops the frames that wait for a connection closed while its frame was in progress" do
+      io_manager = build_io_manager
+      frames = numbered_frames(3)
+      open = true
+      connection = connection_sending(frames.join)
+      allow(connection).to receive(:open?) { open }
+
+      read_from(io_manager, connection)
+      expect(frames_queued(io_manager)).to eq([[:frame, connection, frames[0]]])
+      open = false # as after a reply that could not be written
+      io_manager.send(:frame_done, connection)
+
+      expect(frames_queued(io_manager)).to be_empty
+      expect(io_manager.instance_variable_get(:@waiting_frames)).to be_empty
+      expect(io_manager.instance_variable_get(:@frames_in_progress)).to be_empty
+      expect(signal_pipe_readable?(io_manager)).to be(true) # the IO thread drops the connection
+    end
+
+    it "closes a connection and drops its waiting frames once the frame they wait for is discarded" do
+      io_manager = build_io_manager
+      connection = connection_sending(numbered_frames(3).join)
+
+      read_from(io_manager, connection)
+      frames_queued(io_manager) # as shutdown takes them
+      io_manager.send(:frame_done, connection, discarded: true)
+
+      expect(connection).to have_received(:close)
+      expect(frames_queued(io_manager)).to be_empty
+      expect(io_manager.instance_variable_get(:@waiting_frames)).to be_empty
+    end
+
+    it "hands on no waiting frame once it has stopped starting frames, and closes the connection after its frame in progress" do
+      io_manager = build_io_manager
+      connection = connection_sending(numbered_frames(3).join)
+
+      read_from(io_manager, connection)
+      frames_queued(io_manager) # a worker has the first frame
+      io_manager.send(:stop_starting_frames)
+      expect(connection).not_to have_received(:close) # the frame in progress still gets its reply
+      io_manager.send(:frame_done, connection)
+
+      expect(frames_queued(io_manager)).to be_empty
+      expect(connection).to have_received(:close)
+      expect(io_manager.instance_variable_get(:@waiting_frames)).to be_empty
+      expect(io_manager.instance_variable_get(:@ended_connections)).to be_empty
+    end
+
+    it "discards a frame that a worker takes after it has stopped starting frames" do
+      io_manager = build_io_manager
+      connection = connection_sending(numbered_frames(1).join)
+
+      read_from(io_manager, connection)
+      expect(io_manager.send(:start_frame?, connection)).to be(true)
+      io_manager.send(:stop_starting_frames)
+
+      expect(io_manager.send(:start_frame?, connection)).to be(false)
+      expect(connection).to have_received(:close) # no reply follows
+    end
+
+    it "hands on no frame for a worker that forced cleanup kills, and keeps none queued" do
+      io_manager = build_io_manager
+      frames = numbered_frames(3)
+      connection = connection_sending(frames.join)
+      other = connection_sending(frames.join)
+      read_from(io_manager, connection)
+      read_from(io_manager, other)
+      io_manager.instance_variable_set(:@connections, [connection, other])
+      io_manager.instance_variable_set(:@worker_threads, [])
+      queue = io_manager.instance_variable_get(:@worker_queue)
+      expect(queue.pop).to eq([:frame, connection, frames[0]]) # a worker has it
+      queued_for_killed_worker = nil
+      allow(io_manager).to receive(:kill_worker_threads).and_wrap_original do |kill|
+        kill.call
+        io_manager.send(:frame_done, connection) # as a killed worker does on its way out
+        queued_for_killed_worker = Array.new(queue.size) { queue.pop }.select { |_, fd| fd == connection }
+        queue.push [:frame, other, frames[0]] # still queued for the other connection
+      end
+
+      io_manager.ensure_closed
+
+      expect(queued_for_killed_worker).to be_empty
+      expect(Array.new(queue.size) { queue.pop }.map(&:first)).not_to include(:frame)
+    end
+
+    it "keeps none of a long frame's bytes with the frames read after it" do
+      skip "needs ObjectSpace.memsize_of" unless RUBY_ENGINE == "ruby"
+      require "objspace"
+      stub_const("Thrift::NonblockingServer::IOManager::DEFAULT_BUFFER", 64)
+      long = [2000].pack("N") + ("l" * 2000)
+      short = Array.new(2) { |i| [200].pack("N") + (i.to_s * 200) }
+      frames = Thrift::NonblockingServer::IOManager::Frames.new(long + short.join)
+
+      expect(frames.shift).to eq(long)
+      expect(frames.instance_variable_get(:@bytes).bytesize).to eq(short.join.bytesize)
+      expect(frames.shift).to eq(short[0])
+      last = frames.shift
+      expect(last).to eq(short[1])
+      expect(frames).to be_empty
+      # A string cut from the end of a longer one shares its bytes, keeps all
+      # of them, and has none of its own.
+      expect(ObjectSpace.memsize_of(last)).to be >= last.bytesize
+    end
+
+    it "hands on a frame read alone without copying it" do
+      frame = [200].pack("N") + ("l" * 200)
+      frames = Thrift::NonblockingServer::IOManager::Frames.new(frame)
+
+      expect(frames.shift).to equal(frame)
+      expect(frames).to be_empty
+    end
+
+    it "does not hold up the workers or cleanup while it logs a frame it hands on" do
+      io_manager = build_io_manager
+      lock = io_manager.instance_variable_get(:@frames_lock)
+      locked = nil
+      allow(io_manager.instance_variable_get(:@logger)).to receive(:debug) { locked = lock.locked? }
+
+      read_from(io_manager, connection_sending(numbered_frames(1).join))
+
+      expect(locked).to be(false)
+    end
+
+    it "closes a connection whose frame is over the maximum and hands on none of the frames read with it" do
+      io_manager = build_io_manager(max_frame_size: 100)
+      connection = connection_sending(numbered_frames(2).join + [101].pack("N"))
+
+      read_from(io_manager, connection)
+
+      expect(connection).to have_received(:close)
+      expect(frames_queued(io_manager)).to be_empty
+      expect(io_manager.instance_variable_get(:@waiting_frames)).to be_empty
+      expect(io_manager.instance_variable_get(:@buffers)).to be_empty
     end
 
     it "still hands an ordinary frame to the workers" do
@@ -733,18 +988,28 @@ describe "NonblockingServer" do
     before(:each) do
       # A "big!" request gets a reply larger than the socket buffers hold, so
       # writing it times out while the client is not reading. A "slow" request
-      # gets "pong" after a pause, and a "hold" request once @release lets it
-      # go. A "fail" request raises. Anything else gets "pong" at once.
+      # gets "pong" after a pause, a "hold" request once @release lets it go,
+      # and a "gate" request once @gate lets it go. A "fail" request raises.
+      # Anything else gets "pong" at once.
       @write_failures = Queue.new
       @held = Queue.new
       @release = Queue.new
+      @gate_started = Queue.new
+      @gate = Queue.new
+      @started = Queue.new
       processor = double("processor")
       allow(processor).to receive(:process) do |iprot, oprot|
-        request = iprot.trans.read(4)
+        # As a protocol reads a field: a shorter frame raises.
+        request = iprot.trans.read_all(4)
+        @started << request
         sleep 0.2 if request == "slow"
         if request == "hold"
           @held << true
           @release.pop
+        end
+        if request == "gate"
+          @gate_started << true
+          @gate.pop
         end
         raise "processor failed" if request == "fail"
 
@@ -838,6 +1103,23 @@ describe "NonblockingServer" do
       expect(Timeout.timeout(2) { other.read(8) }).to eq(frame("pong"))
     end
 
+    it "closes a connection after a frame that ends before its message does and logs it once" do
+      client = connect
+      client.write(frame("pi")) # shorter than the message it starts
+
+      expect(Timeout.timeout(2) { client.read }).to eq("") # the server closed the connection
+      Timeout.timeout(2) { sleep 0.01 until @log.string.include?("EOFError") }
+      about_it = logged_messages.select { |_, message| message.include?("EOFError") }
+      expect(about_it.size).to eq(1)
+      severity, message = about_it.first
+      expect(severity).to eq("DEBUG")
+      expect(message).not_to include("\n")
+
+      other = connect
+      other.write(frame("ping"))
+      expect(Timeout.timeout(2) { other.read(8) }).to eq(frame("pong"))
+    end
+
     it "drops the requests still queued for a connection it closed after a frame that cannot be decoded" do
       connect.write(frame("hold")) # one worker is left, taking the frames below in order
       Timeout.timeout(2) { @held.pop }
@@ -893,6 +1175,101 @@ describe "NonblockingServer" do
       expect(@server_thread).to be_alive
     end
 
+    # Writes the frames without blocking until the server stops reading them,
+    # and returns the frames not yet written.
+    def write_until_server_stops_reading(client, frames)
+      data = frames.join
+      Timeout.timeout(10) do
+        until data.empty?
+          written = client.write_nonblock(data, exception: false)
+          if written == :wait_writable
+            # still unwritable after half a second: the server stopped reading
+            break unless client.wait_writable(0.5)
+          else
+            data = data.byteslice(written..)
+          end
+        end
+      end
+      data
+    end
+
+    # 16 MiB of requests that each get "pong"
+    def ping_frames
+      Array.new(16_384) { frame("ping#{"." * 1020}") }
+    end
+
+    it "stops reading a connection while the workers handle one of its frames" do
+      client = connect
+      client.write(frame("hold"))
+      Timeout.timeout(2) { @held.pop }
+      requests = ping_frames
+
+      unwritten = write_until_server_stops_reading(client, requests)
+      expect(unwritten).not_to be_empty
+      expect(io_manager.instance_variable_get(:@worker_queue)).to be_empty
+
+      @release << true
+      writer = Thread.new { client.write(unwritten) }
+      replies = Timeout.timeout(20) { client.read(8 * (requests.size + 1)) }
+      expect(replies).to eq(frame("pong") * (requests.size + 1))
+      writer.join
+    end
+
+    it "starts a connection's next request only once its current one is done" do
+      client = connect
+      client.write(frame("hold") + frame("ping"))
+      Timeout.timeout(2) { @held.pop }
+      other = connect
+      other.write(frame("slow")) # the other worker is free for another connection
+      expect(Timeout.timeout(2) { other.read(8) }).to eq(frame("pong"))
+      expect(IO.select([client], nil, nil, 0.2)).to be_nil
+
+      @release << true
+      expect(Timeout.timeout(2) { client.read(16) }).to eq(frame("pong") * 2)
+      expect(Array.new(@started.size) { @started.pop }).to eq(["hold", "slow", "ping"])
+    end
+
+    it "runs the requests one connection sent together in order, with a worker free for other connections" do
+      client = connect
+      requests = Array.new(500) { |i| format("%04d", i) }
+      client.write(frame("hold") + requests.map { |request| frame(request) }.join)
+      Timeout.timeout(2) { @held.pop }
+      other = connect
+      other.write(frame("ping"))
+      expect(Timeout.timeout(2) { other.read(8) }).to eq(frame("pong"))
+
+      @release << true
+      expect(Timeout.timeout(10) { client.read(8 * 501) }).to eq(frame("pong") * 501)
+      expect(Array.new(@started.size) { @started.pop }).to eq(["hold", "ping", *requests])
+    end
+
+    it "closes a connection whose next frame is over the maximum while one of its frames is in progress" do
+      client = connect
+      client.write(frame("hold"))
+      Timeout.timeout(2) { @held.pop }
+      client.write([Thrift::FramedTransport::DEFAULT_MAX_FRAME_SIZE + 1].pack("N"))
+      closed = Timeout.timeout(2) do
+        client.read.empty?
+      rescue Errno::ECONNRESET
+        true
+      end
+      expect(closed).to be(true)
+    ensure
+      @release << true
+    end
+
+    it "shuts down while it is not reading a connection" do
+      client = connect
+      client.write(frame("hold"))
+      Timeout.timeout(2) { @held.pop }
+      unwritten = write_until_server_stops_reading(client, ping_frames)
+      expect(unwritten).not_to be_empty
+
+      shutdown_thread = @server.shutdown(0.5, false)
+      expect(shutdown_thread.join(3)).to eq(shutdown_thread)
+      expect(@server_thread.join(3)).to eq(@server_thread)
+    end
+
     it "closes its end of a connection once the client's stream ends and the replies are written" do
       client = connect
       client.write(frame("slow"))
@@ -915,6 +1292,44 @@ describe "NonblockingServer" do
       expect(Timeout.timeout(2) { client.read }).to eq("")
     ensure
       2.times { @release << true }
+    end
+
+    it "closes a connection whose stream has ended once shutdown discards its request, before reading to the end" do
+      2.times { connect.write(frame("hold")) } # keeps both workers busy
+      2.times { Timeout.timeout(2) { @held.pop } }
+      client = connect
+      client.write(frame("ping") * 2) # one queued for the workers, one held back
+      client.close_write
+      # set only once a complete frame waits behind the one handed on
+      waiting = io_manager.instance_variable_get(:@waiting_frames)
+      Timeout.timeout(2) { sleep 0.01 while waiting.empty? }
+
+      @server.shutdown(0, false) # waits for the held requests, and discards the queued one
+      expect(Timeout.timeout(2) { client.read }).to eq("")
+    ensure
+      2.times { @release << true }
+    end
+
+    it "closes a connection whose stream has ended once shutdown discards the request held back behind a running one" do
+      connect.write(frame("hold")) # keeps the other worker busy
+      Timeout.timeout(2) { @held.pop }
+      client = connect
+      client.write(frame("gate") + frame("ping")) # one with a worker, one held back
+      client.close_write
+      Timeout.timeout(2) { @gate_started.pop }
+      # set only once a complete frame waits behind the one handed on
+      waiting = io_manager.instance_variable_get(:@waiting_frames)
+      Timeout.timeout(2) { sleep 0.01 while waiting.empty? }
+
+      @server.shutdown(0, false) # waits for the running requests, and discards the held-back one
+      # marked once the IO thread has stopped reading and discarded it
+      ended = io_manager.instance_variable_get(:@ended_connections)
+      Timeout.timeout(2) { sleep 0.01 while ended.empty? }
+      @gate << true
+      expect(Timeout.timeout(2) { client.read }).to eq(frame("pong"))
+    ensure
+      @gate << true
+      @release << true
     end
 
     it "still closes those connections when a timeout interrupts shutdown as it discards their requests" do
