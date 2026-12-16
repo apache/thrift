@@ -30,7 +30,9 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use ReflectionProperty;
 use Thrift\Exception\TProtocolException;
 use Thrift\Protocol\TCompactProtocol;
+use Thrift\Transport\TMemoryBuffer;
 use Thrift\Transport\TTransport;
+use Thrift\Type\TMessageType;
 use Thrift\Type\TType;
 
 class TCompactProtocolTest extends TestCase
@@ -127,6 +129,11 @@ class TCompactProtocolTest extends TestCase
         yield ['data' => 97, 'expected' => "a"];
         yield ['data' => 100, 'expected' => "d"];
         yield ['data' => 1000, 'expected' => "\xe8\x07"];
+        yield ['data' => 0xffffffff, 'expected' => "\xff\xff\xff\xff\x0f"];
+        yield ['data' => PHP_INT_MAX, 'expected' => str_repeat("\xff", 8) . "\x7f"];
+        // A negative int is written as its unsigned 64-bit value: ten bytes.
+        yield ['data' => -1, 'expected' => str_repeat("\xff", 9) . "\x01"];
+        yield ['data' => PHP_INT_MIN, 'expected' => str_repeat("\x80", 9) . "\x01"];
     }
 
     public function testWriteVarint()
@@ -294,6 +301,34 @@ class TCompactProtocolTest extends TestCase
         $this->expectException(TProtocolException::class);
         $this->expectExceptionCode(TProtocolException::NEGATIVE_SIZE);
         $protocol->readString($value);
+    }
+
+    #[DataProvider('outOfRangeSeqidDataProvider')]
+    public function testReadMessageBeginRejectsOutOfRangeSeqid(string $varint)
+    {
+        // Protocol id, then version 1 with type CALL, then the sequence id.
+        $protocol = new TCompactProtocol(new TMemoryBuffer("\x82\x21" . $varint . "\x04ping"));
+
+        $this->expectException(TProtocolException::class);
+        $this->expectExceptionCode(TProtocolException::INVALID_DATA);
+        $protocol->readMessageBegin($name, $type, $seqid);
+    }
+
+    public static function outOfRangeSeqidDataProvider()
+    {
+        yield 'negative' => ['varint' => implode('', self::negativeVarint())];
+        yield 'over 32 bits' => ['varint' => "\x80\x80\x80\x80\x10"];
+    }
+
+    public function testReadMessageBeginAcceptsUnsigned32BitSeqid()
+    {
+        // A peer writes the sequence id -1 as the unsigned 32-bit varint 0xffffffff.
+        $protocol = new TCompactProtocol(new TMemoryBuffer("\x82\x21\xff\xff\xff\xff\x0f\x04ping"));
+
+        $this->assertSame(12, $protocol->readMessageBegin($name, $type, $seqid));
+        $this->assertSame('ping', $name);
+        $this->assertSame(TMessageType::CALL, $type);
+        $this->assertSame(0xffffffff, $seqid);
     }
 
     public function testWriteMessageBegin()

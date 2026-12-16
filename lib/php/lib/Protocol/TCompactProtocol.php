@@ -133,7 +133,10 @@ class TCompactProtocol extends TProtocol
                 break;
             } else {
                 $out .= chr(($data & 0xff) | 0x80);
-                $data = $data >> 7;
+                // Shift as an unsigned value: >> copies the sign bit, so a
+                // negative int would never get down to seven bits. Clearing
+                // the copied bits ends the loop after ten bytes at most.
+                $data = ($data >> 7) & (PHP_INT_MAX >> 6);
             }
         }
 
@@ -472,6 +475,13 @@ class TCompactProtocol extends TProtocol
             throw new TProtocolException('Bad version in TCompact message');
         }
         $result += $this->readVarint($seqid);
+        // Peers write the sequence id, an i32, as an unsigned 32-bit varint.
+        if ($seqid < 0 || $seqid > 0xffffffff) {
+            throw new TProtocolException(
+                'Sequence id out of range in TCompact message',
+                TProtocolException::INVALID_DATA
+            );
+        }
         $result += $this->readString($name);
 
         return $result;
