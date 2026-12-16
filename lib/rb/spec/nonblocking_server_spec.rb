@@ -459,6 +459,104 @@ describe "NonblockingServer" do
       expect(io_manager.instance_variable_get(:@ended_connections)).to be_empty
     end
 
+    it "closes a connection the IO thread has taken from its signals when forced cleanup stops it" do
+      io_manager = build_io_manager
+      connection = double("connection", close: nil, open?: true)
+      taken = Queue.new
+      release = Queue.new
+      # Park the IO thread after it has taken the connection's signal and
+      # before it keeps the connection, and let it go once it has been killed.
+      io_manager.instance_variable_get(:@connections).define_singleton_method(:<<) do |fd|
+        taken << true
+        release.pop
+        super(fd)
+      end
+      io_manager.spawn
+      io_manager.add_connection(connection)
+      taken.pop
+      io_manager.instance_variable_get(:@iom_thread).define_singleton_method(:kill) do
+        super().tap { release << true }
+      end
+
+      Timeout.timeout(2) { io_manager.ensure_closed }
+
+      expect(connection).to have_received(:close)
+    end
+
+    it "lets a waiting shutdown return when forced cleanup stops an IO thread that has not started serving" do
+      io_manager = build_io_manager
+      waiting = Queue.new
+      io_manager.instance_variable_get(:@shutdown_queue).define_singleton_method(:pop) do |*args|
+        waiting << true
+        super(*args)
+      end
+      # An IO thread that has started but not yet reached run.
+      io_manager.instance_variable_set(:@iom_thread, Thread.new { Queue.new.pop })
+      stopping = Thread.new { io_manager.shutdown }
+      waiting.pop
+
+      io_manager.ensure_closed
+
+      expect(stopping.join(2)).to eq(stopping)
+    ensure
+      stopping&.kill
+    end
+
+    it "stops the workers an IO thread starts while forced cleanup stops it" do
+      io_manager = build_io_manager
+      go = Queue.new
+      started = Queue.new
+      workers = nil
+      # An IO thread that starts the workers only once forced cleanup has begun.
+      io_thread = Thread.new do
+        go.pop
+        io_manager.send(:spin_worker_threads)
+        workers = io_manager.instance_variable_get(:@worker_threads).dup
+        started << true
+        Queue.new.pop
+      end
+      first = true
+      io_thread.define_singleton_method(:alive?) do
+        if first
+          first = false
+          go << true
+          started.pop
+        end
+        super()
+      end
+      io_manager.instance_variable_set(:@iom_thread, io_thread)
+
+      io_manager.ensure_closed
+
+      expect(workers.size).to eq(1)
+      expect(workers.map { |t| t.join(2) }).to eq(workers)
+    ensure
+      workers&.each(&:kill)
+    end
+
+    it "stops a worker the IO thread has started but not yet recorded when forced cleanup stops it" do
+      io_manager = build_io_manager
+      started = Queue.new
+      worker = nil
+      # Park the IO thread after it starts a worker and before it adds the
+      # worker to its list.
+      io_manager.define_singleton_method(:spin_thread) do |index|
+        super(index).tap do |thread|
+          worker = thread
+          started << true
+          Queue.new.pop
+        end
+      end
+      io_manager.spawn
+      started.pop
+
+      io_manager.ensure_closed
+
+      expect(worker.join(2)).to eq(worker)
+    ensure
+      worker&.kill
+    end
+
     it "continues closing remaining signal pipes when one close raises" do
       io_manager = build_io_manager
       pipe_a = double("pipe_a", closed?: false, close: nil)
