@@ -124,6 +124,52 @@ describe "SSLServerSocket" do
       stop_thread(accept_thread)
     end
 
+    it "frees its port before a signal handler's close returns" do
+      server = build_server(client_timeout: 1)
+      port = server.handle.to_io.local_address.ip_port
+      accept_thread = capture_accept(server)
+      sleep 0.1 # let accept start waiting
+      rebound = Queue.new
+      previous = Signal.trap("USR1") do
+        server.close
+        TCPServer.new("127.0.0.1", port).close
+        rebound << :rebound
+      rescue Exception => e # rubocop:disable Lint/RescueException
+        rebound << e
+      end
+
+      Process.kill("USR1", Process.pid)
+
+      expect(Timeout.timeout(1) { rebound.pop }).to eq(:rebound)
+    ensure
+      Signal.trap("USR1", previous || "DEFAULT")
+      server&.close
+      stop_thread(accept_thread)
+    end
+
+    it "can be closed from a signal handler while accept waits" do
+      server = build_server(client_timeout: 1)
+      accept_thread = capture_accept(server)
+      sleep 0.1 # let accept start waiting
+      closed = Queue.new
+      previous = Signal.trap("USR1") do
+        server.close
+        closed << :closed
+      rescue Exception => e # rubocop:disable Lint/RescueException
+        closed << e
+      end
+
+      Process.kill("USR1", Process.pid)
+
+      expect(Timeout.timeout(1) { closed.pop }).to eq(:closed)
+      expect(server).to be_closed
+      expect(accept_thread.join(2)&.value&.last).to be_a(IOError)
+    ensure
+      Signal.trap("USR1", previous || "DEFAULT")
+      server&.close
+      stop_thread(accept_thread)
+    end
+
     it "returns a finished connection before the IOError of a listening socket closed directly" do
       server = Thrift::SSLServerSocket.new("127.0.0.1", 0, server_context, client_timeout: 1, max_handshakes: 1)
       server.listen
