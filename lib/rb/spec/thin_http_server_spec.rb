@@ -19,7 +19,6 @@
 #
 
 require "spec_helper"
-require "rack/test"
 
 begin
   require "thrift/server/thin_http_server"
@@ -121,50 +120,7 @@ describe "Thrift::ThinHTTPServer", thin_dependency do
 end
 
 describe "Thrift::ThinHTTPServer::RackApplication", thin_dependency do
-  include Rack::Test::Methods
-
-  let(:processor) { double("processor") }
-  let(:protocol_factory) { double("protocol factory") }
-  let(:protocol) { double("protocol") }
-
-  subject(:app) { Thrift::ThinHTTPServer::RackApplication.mapped("/", processor, protocol_factory) }
-
-  context "404 response" do
-    it "receives a non-POST" do
-      header("Content-Type", "application/x-thrift")
-      get "/"
-      expect(last_response.status).to eq 404
-    end
-
-    it "receives a header other than application/x-thrift" do
-      header("Content-Type", "application/json")
-      post "/"
-      expect(last_response.status).to eq 404
-    end
-  end
-
-  context "200 response" do
-    before do
-      allow(protocol_factory).to receive(:get_protocol).and_return(protocol)
-      allow(processor).to receive(:process)
-    end
-
-    it "creates an IOStreamTransport" do
-      header("Content-Type", "application/x-thrift")
-      expect(Thrift::IOStreamTransport).to receive(:new).with(an_object_responding_to(:read), an_instance_of(Rack::Response))
-      post "/"
-    end
-
-    it "fetches the right protocol based on the Transport" do
-      header("Content-Type", "application/x-thrift")
-      expect(protocol_factory).to receive(:get_protocol).with(an_instance_of(Thrift::IOStreamTransport))
-      post "/"
-    end
-
-    it "status code 200" do
-      header("Content-Type", "application/x-thrift")
-      post "/"
-      expect(last_response.ok?).to be true
-    end
+  it "is an alias for Thrift::RackApplication" do
+    expect(Thrift::ThinHTTPServer::RackApplication).to equal(Thrift::RackApplication)
   end
 end

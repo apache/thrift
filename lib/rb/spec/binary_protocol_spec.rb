@@ -44,7 +44,7 @@ describe "BinaryProtocol" do
     it "should raise an exception if the message header has the wrong version" do
       expect(@prot).to receive(:read_i32).and_return(-1)
       expect { @prot.read_message_begin }.to raise_error(Thrift::ProtocolException, "Missing version identifier") do |e|
-        e.type == Thrift::ProtocolException::BAD_VERSION
+        expect(e.type).to eq(Thrift::ProtocolException::BAD_VERSION)
       end
     end
 
@@ -52,7 +52,7 @@ describe "BinaryProtocol" do
       expect(@prot).to receive(:read_i32).and_return(42)
       expect(@prot).to receive(:strict_read).and_return(true)
       expect { @prot.read_message_begin }.to raise_error(Thrift::ProtocolException, "No version identifier, old protocol client?") do |e|
-        e.type == Thrift::ProtocolException::BAD_VERSION
+        expect(e.type).to eq(Thrift::ProtocolException::BAD_VERSION)
       end
     end
 
