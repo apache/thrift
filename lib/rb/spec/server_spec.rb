@@ -311,6 +311,7 @@ describe "Server" do
       protocol_factory = Thrift::BinaryProtocolFactory.new
       processor = Thrift::MultiplexedProcessor.new
       processor.register_processor("Srv", Thrift::Test::Srv::Processor.new(handler))
+      processor.register_default(double("FailingProcessor").tap { |p| allow(p).to receive(:process).and_raise(Thrift::Exception, "processor failed") })
       server = Thrift::SimpleServer.new(processor, server_transport, nil, protocol_factory)
       server_thread = Thread.new do
         catch(:stop) { server.serve }
@@ -319,7 +320,7 @@ describe "Server" do
       end
       server_thread.report_on_exception = false
 
-      # A call without a "service:" prefix matches no registered processor.
+      # A call without a "service:" prefix goes to the default processor, which fails.
       unprefixed_request = Thrift::MemoryBufferTransport.new
       Thrift::Test::Srv::Client.new(protocol_factory.get_protocol(unprefixed_request)).send_voidMethod
 
@@ -580,6 +581,7 @@ describe "Server" do
         @protocol_factory = Thrift::BinaryProtocolFactory.new
         processor = Thrift::MultiplexedProcessor.new
         processor.register_processor("Srv", Thrift::Test::Srv::Processor.new(double("Handler", voidMethod: nil)))
+        processor.register_default(double("FailingProcessor").tap { |p| allow(p).to receive(:process).and_raise(Thrift::Exception, "processor failed") })
         @server_transport = EphemeralServerSocket.new(@ready)
         # With one worker, a replacement worker starts only after the failed one is done.
         @pool_server = described_class.new(processor, @server_transport, nil, @protocol_factory, 1)
@@ -603,7 +605,7 @@ describe "Server" do
         previous_group.add(Thread.current)
       end
 
-      # A call without a "service:" prefix matches no registered processor.
+      # A call without a "service:" prefix goes to the default processor, which fails.
       def send_unprefixed_call(port)
         request = Thrift::MemoryBufferTransport.new
         Thrift::Test::Srv::Client.new(@protocol_factory.get_protocol(request)).send_voidMethod
@@ -642,7 +644,7 @@ describe "Server" do
         expect(server_thread).to be_alive
         expect(@pool_server.instance_variable_get(:@exception_q).size).to eq(0)
         expect(@log.string).to include(
-          "Error while serving a client connection: #<Thrift::Exception: Service name not found in message name: voidMethod.",
+          "Error while serving a client connection: #<Thrift::Exception: processor failed>",
         )
       end
 
@@ -661,7 +663,7 @@ describe "Server" do
         error = Timeout.timeout(2) { relayed.pop }
 
         expect(error).to be_a(Thrift::Exception)
-        expect(error.message).to start_with("Service name not found in message name: voidMethod.")
+        expect(error.message).to eq("processor failed")
         call_void_method(port)
         expect(@log.string).to be_empty
       end

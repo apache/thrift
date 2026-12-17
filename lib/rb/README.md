@@ -326,8 +326,26 @@ ahead.
 an error, as `SimpleServer`, `ThreadedServer` and `ThreadPoolServer` do, and runs none of
 the calls the client sent after it on that connection. It still logs the error with its
 backtrace. Before, it kept the connection open and answered the later calls, so a client
-that pipelined calls read the reply to a later call as the reply to the failed one. A
-`Thrift::MultiplexedProcessor` raises such an error for a service name it does not know.
+that pipelined calls read the reply to a later call as the reply to the failed one.
+
+`Thrift::MultiplexedProcessor` now answers a call it cannot route with a
+`Thrift::ApplicationException` reply instead of raising `Thrift::Exception`, as the C#,
+Haxe and Delphi multiplexed processors do. A call to a service name that is not registered
+gets `INTERNAL_ERROR`. A call without a service name, when no default processor is
+registered, gets `INVALID_PROTOCOL`. A message that is neither a call nor a oneway call gets
+`INVALID_MESSAGE_TYPE`. A oneway call gets no reply. The processor reads past the arguments
+of the call and returns `false`, as a service processor does for an unknown method, so the
+connection stays open and the server answers later calls on it. Before, the error closed the
+connection on every Ruby server. The client's call raises `Thrift::ApplicationException`.
+Code that rescued `Thrift::Exception` from `process` for these calls no longer sees it. A
+call whose arguments cannot be read still raises. In a subclass, the protected `processor`
+method now returns `nil` for a service name that is not registered instead of raising, and
+the protected `check_type` and `check_default_processor` methods are gone.
+
+`Thrift::RackApplication` now answers a call to a service name that is not registered, or a
+call without a service name, with status 200 and the exception instead of status 500. It
+answers such a call whose arguments cannot be read with status 400 instead of 500. A message
+of another type still gets status 400.
 
 ### 0.25.0
 

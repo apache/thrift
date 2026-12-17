@@ -121,22 +121,150 @@ describe Thrift::MultiplexedProcessor do
     expect(env["rack.exception"]).to be_nil
   end
 
-  it "raises for non-multiplexed calls when no default processor is registered" do
-    expect(@iprot).to receive(:read_message_begin).and_return(["testVoid", Thrift::MessageTypes::CALL, 3])
+  context "with a call it cannot route" do
+    before do
+      @processor.register_processor("Srv", Thrift::Test::Srv::Processor.new(double("Handler", primitiveMethod: 42)))
+      @input = Thrift::MemoryBufferTransport.new
+      @output = Thrift::MemoryBufferTransport.new
+      @iprot = Thrift::BinaryProtocol.new(@input)
+      @oprot = Thrift::BinaryProtocol.new(@output)
+    end
 
-    expect { @processor.process(@iprot, @oprot) }.to raise_error(
-      Thrift::Exception,
-      "Service name not found in message name: testVoid. Did you forget to use a Thrift::Protocol::MultiplexedProtocol in your client?",
-    )
-  end
+    def write_call(name, type, seqid, args = Thrift::Test::Srv::Janky_args.new(arg: 7))
+      request = Thrift::BinaryProtocol.new(@input)
+      request.write_message_begin(name, type, seqid)
+      args.write(request)
+      request.write_message_end
+    end
 
-  it "raises for unknown multiplexed service names" do
-    expect(@iprot).to receive(:read_message_begin).and_return(["Missing:testVoid", Thrift::MessageTypes::CALL, 4])
+    def write_following_call
+      write_call("Srv:primitiveMethod", Thrift::MessageTypes::CALL, 30, Thrift::Test::Srv::PrimitiveMethod_args.new)
+    end
 
-    expect { @processor.process(@iprot, @oprot) }.to raise_error(
-      Thrift::Exception,
-      "Service name not found: Missing. Did you forget to call Thrift::MultiplexedProcessor#register_processor?",
-    )
+    def read_exception
+      response = Thrift::BinaryProtocol.new(@output)
+      name, type, seqid = response.read_message_begin
+      exception = Thrift::ApplicationException.new
+      exception.read(response)
+      response.read_message_end
+      [name, type, seqid, exception.type, exception.message]
+    end
+
+    def read_following_reply
+      response = Thrift::BinaryProtocol.new(@output)
+      message = response.read_message_begin
+      result = Thrift::Test::Srv::PrimitiveMethod_result.new
+      result.read(response)
+      response.read_message_end
+      [*message, result.success]
+    end
+
+    [
+      [
+        "a name without a service when no default processor is registered",
+        "Janky", Thrift::MessageTypes::CALL, Thrift::ApplicationException::INVALID_PROTOCOL,
+        "Service name not found in message name: Janky. Did you forget to use a Thrift::Protocol::MultiplexedProtocol in your client?",
+      ],
+      [
+        "an unknown service",
+        "Missing:Janky", Thrift::MessageTypes::CALL, Thrift::ApplicationException::INTERNAL_ERROR,
+        "Service name not found: Missing. Did you forget to call Thrift::MultiplexedProcessor#register_processor?",
+      ],
+      [
+        "a message type other than CALL or ONEWAY",
+        "Srv:Janky", Thrift::MessageTypes::REPLY, Thrift::ApplicationException::INVALID_MESSAGE_TYPE,
+        "Invalid message type 2 for function Srv:Janky",
+      ],
+    ].each do |description, name, type, kind, message|
+      it "answers #{description} with an exception and keeps the stream usable" do
+        write_call(name, type, 3)
+        write_following_call
+
+        expect(@processor.process(@iprot, @oprot)).to eq(false)
+        expect(read_exception).to eq([name, Thrift::MessageTypes::EXCEPTION, 3, kind, message])
+        expect(@processor.process(@iprot, @oprot)).to eq(true)
+        expect(read_following_reply).to eq(["primitiveMethod", Thrift::MessageTypes::REPLY, 30, 42])
+        expect(@output.available).to eq(0)
+      end
+    end
+
+    ["onewayMethod", "Missing:onewayMethod"].each do |name|
+      it "writes no reply to a oneway call to #{name}" do
+        write_call(name, Thrift::MessageTypes::ONEWAY, 4)
+        write_following_call
+
+        expect(@processor.process(@iprot, @oprot)).to eq(false)
+        expect(@output.available).to eq(0)
+        expect(@processor.process(@iprot, @oprot)).to eq(true)
+        expect(read_following_reply).to eq(["primitiveMethod", Thrift::MessageTypes::REPLY, 30, 42])
+      end
+    end
+
+    it "keeps a framed JSON stream usable after answering an unknown service" do
+      input = Thrift::FramedTransport.new(@input)
+      output = Thrift::FramedTransport.new(@output)
+      request = Thrift::JsonProtocol.new(input)
+      request.write_message_begin("Missing:Janky", Thrift::MessageTypes::CALL, 3)
+      Thrift::Test::Srv::Janky_args.new(arg: 7).write(request)
+      request.write_message_end
+      input.flush
+      request.write_message_begin("Srv:primitiveMethod", Thrift::MessageTypes::CALL, 30)
+      Thrift::Test::Srv::PrimitiveMethod_args.new.write(request)
+      request.write_message_end
+      input.flush
+      iprot = Thrift::JsonProtocol.new(input)
+      oprot = Thrift::JsonProtocol.new(output)
+
+      response = Thrift::JsonProtocol.new(output)
+
+      expect(@processor.process(iprot, oprot)).to eq(false)
+      expect(response.read_message_begin).to eq(["Missing:Janky", Thrift::MessageTypes::EXCEPTION, 3])
+      exception = Thrift::ApplicationException.new
+      exception.read(response)
+      response.read_message_end
+      expect(exception.type).to eq(Thrift::ApplicationException::INTERNAL_ERROR)
+      expect(@processor.process(iprot, oprot)).to eq(true)
+      expect(response.read_message_begin).to eq(["primitiveMethod", Thrift::MessageTypes::REPLY, 30])
+    end
+
+    it "routes a service name that a subclass maps in processor" do
+      subclass = Class.new(Thrift::MultiplexedProcessor) do
+        protected
+
+        def processor(service_name)
+          super(service_name == "Alias" ? "Srv" : service_name)
+        end
+      end
+      @processor = subclass.new
+      @processor.register_processor("Srv", Thrift::Test::Srv::Processor.new(double("Handler", primitiveMethod: 42)))
+      write_call("Alias:primitiveMethod", Thrift::MessageTypes::CALL, 30, Thrift::Test::Srv::PrimitiveMethod_args.new)
+      write_call("Missing:Janky", Thrift::MessageTypes::CALL, 3)
+
+      expect(@processor.process(@iprot, @oprot)).to eq(true)
+      expect(read_following_reply).to eq(["primitiveMethod", Thrift::MessageTypes::REPLY, 30, 42])
+      expect(@processor.process(@iprot, @oprot)).to eq(false)
+      expect(read_exception[3]).to eq(Thrift::ApplicationException::INTERNAL_ERROR)
+    end
+
+    it "reports a bad message type to the error block, and not a service it cannot find" do
+      write_call("Srv:Janky", Thrift::MessageTypes::REPLY, 5)
+      write_call("Missing:Janky", Thrift::MessageTypes::CALL, 6)
+      errors = []
+
+      2.times { @processor.process(@iprot, @oprot) { |error, kind| errors << [error.class, kind] } }
+
+      expect(errors).to eq([[Thrift::Exception, :malformed_request]])
+    end
+
+    it "raises and writes nothing when the arguments of the call cannot be read" do
+      Thrift::BinaryProtocol.new(@input).write_message_begin("Missing:Janky", Thrift::MessageTypes::CALL, 7)
+      iprot = Thrift::BinaryProtocol.new(Thrift::IOStreamTransport.new(StringIO.new(@input.read(@input.available)), StringIO.new))
+      errors = []
+
+      expect { @processor.process(iprot, @oprot) { |error, kind| errors << kind } }.to raise_error(Thrift::TransportException)
+      expect(errors).to eq([:malformed_request])
+      expect(@output.available).to eq(0)
+    end
   end
 
   it "dispatches a service name that is not ASCII to its registered processor" do
@@ -189,15 +317,10 @@ describe Thrift::MultiplexedProcessor do
       )
     end
 
-    it "raises for an invalid service name as for any unknown service" do
-      name = "\xFFMissing:testVoid".b.force_encoding(Encoding::UTF_8)
-      expect(@iprot).to receive(:read_message_begin).and_return([name, Thrift::MessageTypes::CALL, 8])
-
-      expect { @processor.process(@iprot, @oprot) }.to raise_error(Thrift::Exception) do |error|
-        expect(error.message.b).to eq(
-          "Service name not found: \xFFMissing. Did you forget to call Thrift::MultiplexedProcessor#register_processor?".b,
-        )
-      end
+    it "answers an invalid service name with INTERNAL_ERROR as for any unknown service" do
+      expect(process_call("\xFFMissing:testVoid", 8)).to eq(
+        [false, "\xFFMissing:testVoid".b, Thrift::MessageTypes::EXCEPTION, 8, Thrift::ApplicationException::INTERNAL_ERROR],
+      )
     end
   end
 end
