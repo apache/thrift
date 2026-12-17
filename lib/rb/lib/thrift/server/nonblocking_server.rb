@@ -578,13 +578,18 @@ module Thrift
                 iprot = @protocol_factory.get_protocol(itrans)
                 @processor.process(iprot, oprot)
               rescue StandardError, ScriptError, SystemStackError => e
-                # Writing a reply closes the connection when it fails, so an
-                # open one means the frame itself could not be decoded: end
-                # the connection, as the other servers do. A frame that ends
+                # The call got no reply: end the connection, as the other
+                # servers do, so that the client does not read the reply to a
+                # later call as this one's. Writing a reply closes the
+                # connection when it fails, so a transport or protocol error
+                # on an open one means the frame itself could not be decoded,
+                # which is logged without a backtrace. A frame that ends
                 # before its message does raises EOFError from the memory
                 # buffer it is read from.
-                if (e.is_a?(TransportException) || e.is_a?(ProtocolException) || e.is_a?(EOFError)) && fd.open?
-                  @close_connection.call(fd)
+                undecodable = (e.is_a?(TransportException) || e.is_a?(ProtocolException) || e.is_a?(EOFError)) &&
+                              fd.open?
+                @close_connection.call(fd) if fd.open?
+                if undecodable
                   @logger.debug "Closed a connection after a frame that could not be decoded: #{e.inspect}"
                 else
                   @logger.error "#{Thread.current.inspect} raised error: #{e.inspect}\n#{e.backtrace.join("\n")}"
