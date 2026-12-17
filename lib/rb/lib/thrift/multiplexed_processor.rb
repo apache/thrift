@@ -35,49 +35,72 @@ module Thrift
       @default_processor = processor
     end
 
+    # A call that no processor can take is answered with an
+    # ApplicationException, or with nothing for a ONEWAY call, and returns
+    # false, as Processor#process does for an unknown method.
     def process(iprot, oprot, &on_error)
-      begin
-        name, type, seqid = iprot.read_message_begin
-      rescue ProtocolException, TransportException => e
-        on_error.call(e, :malformed_request) if on_error
-        raise
+      message = decode_request(on_error) { iprot.read_message_begin }
+      name, type, seqid = message
+      unless type == MessageTypes::CALL || type == MessageTypes::ONEWAY
+        on_error.call(Thrift::Exception.new("Invalid message type #{type}"), :malformed_request) if on_error
+        return reject(iprot, oprot, message, ApplicationException::INVALID_MESSAGE_TYPE, "Invalid message type #{type} for function #{name}")
       end
-      check_type(type, &on_error)
+
       # Look for the separator in the bytes: String#count and #split raise on
       # a name that is not valid UTF-8. The service processor then answers an
       # unknown method part, as it does for any other name.
       name_bytes = name.b
       if name_bytes.count(":") < 1
-        check_default_processor(name)
-        return @default_processor.process(StoredMessageProtocol.new(iprot, [name, type, seqid]), oprot, &on_error)
+        unless @default_processor
+          return reject(
+            iprot, oprot, message, ApplicationException::INVALID_PROTOCOL,
+            "Service name not found in message name: #{name}. Did you forget to use a Thrift::Protocol::MultiplexedProtocol in your client?", on_error,
+          )
+        end
+        return @default_processor.process(StoredMessageProtocol.new(iprot, message), oprot, &on_error)
       end
 
       service_name, method = name_bytes.split(":", 2).map { |part| part.force_encoding(name.encoding) }
-      processor(service_name).process(StoredMessageProtocol.new(iprot, [method, type, seqid]), oprot, &on_error)
+      actual_processor = processor(service_name)
+      unless actual_processor
+        return reject(
+          iprot, oprot, message, ApplicationException::INTERNAL_ERROR,
+          "Service name not found: #{service_name}. Did you forget to call #{self.class.name}#register_processor?", on_error,
+        )
+      end
+      actual_processor.process(StoredMessageProtocol.new(iprot, [method, type, seqid]), oprot, &on_error)
     end
 
     protected
 
+    # Returns the processor registered for service_name, or nil.
     def processor(service_name)
-      if @actual_processors.has_key?(service_name)
-        @actual_processors[service_name]
-      else
-        raise Thrift::Exception.new("Service name not found: #{service_name}. Did you forget to call #{self.class.name}#register_processor?")
-      end
+      @actual_processors[service_name]
     end
 
-    def check_type(type, &on_error)
-      unless [MessageTypes::CALL, MessageTypes::ONEWAY].include?(type)
-        error = Thrift::Exception.new("This should not have happened!?")
-        on_error.call(error, :malformed_request) if on_error
-        raise error
-      end
+    private
+
+    def decode_request(on_error)
+      yield
+    rescue ProtocolException, TransportException => e
+      on_error.call(e, :malformed_request) if on_error
+      raise
     end
 
-    def check_default_processor(name)
-      unless @default_processor
-        raise Thrift::Exception.new("Service name not found in message name: #{name}. Did you forget to use a Thrift::Protocol::MultiplexedProtocol in your client?")
+    # Reads the rest of the call so the next one starts in step, then answers
+    # it unless it is ONEWAY. on_error is nil when the call was reported.
+    def reject(iprot, oprot, (name, type, seqid), kind, text, on_error = nil)
+      decode_request(on_error) do
+        iprot.skip(Types::STRUCT)
+        iprot.read_message_end
       end
+      unless type == MessageTypes::ONEWAY
+        oprot.write_message_begin(name, MessageTypes::EXCEPTION, seqid)
+        ApplicationException.new(kind, text).write(oprot)
+        oprot.write_message_end
+        oprot.trans.flush
+      end
+      false
     end
   end
 
