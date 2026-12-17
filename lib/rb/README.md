@@ -277,12 +277,14 @@ returned by `accept`; further connections wait in the listen backlog.
 
 `listen` now raises `IOError` if the socket is already listening. Connections
 use the context the socket listened with; one assigned with `ssl_context=`
-takes effect at the next `listen`. `close` now waits for a lock, so a signal
-trap cannot call it: call `shutdown(timeout, false)` on the server instead, as
-described under Stopping a server. If the listening socket is closed directly
-rather than through `close`, `accept` returns the connections that had already
-finished their handshake, then raises `IOError`, and the port can stay bound
-for up to a second.
+takes effect at the next `listen`. `close` now waits for a lock, which a signal
+trap cannot take. Called from a trap, `close` closes only the listening socket:
+`accept` returns the connections that had already finished their handshake,
+then raises `IOError`, and a later `close` outside the trap releases what is
+left. To stop a server from a trap, call `shutdown(timeout, false)` on it
+instead, as described under Stopping a server. Closing the listening socket
+directly has the same effect on `accept`, but the port can stay bound for up to
+a second.
 
 `Thrift::SSLServerSocket#listen` now sets `OpenSSL::SSL::OP_IGNORE_UNEXPECTED_EOF`
 on the context it listens with, when OpenSSL provides that option. A server no
@@ -335,8 +337,9 @@ gets `INTERNAL_ERROR`. A call without a service name, when no default processor 
 registered, gets `INVALID_PROTOCOL`. A message that is neither a call nor a oneway call gets
 `INVALID_MESSAGE_TYPE`. A oneway call gets no reply. The processor reads past the arguments
 of the call and returns `false`, as a service processor does for an unknown method, so the
-connection stays open and the server answers later calls on it. Before, the error closed the
-connection on every Ruby server. The client's call raises `Thrift::ApplicationException`.
+connection stays open and the server answers later calls on it. Before, `SimpleServer`,
+`ThreadedServer` and `ThreadPoolServer` closed the connection after the error, and
+`NonblockingServer` kept it open. The client's call raises `Thrift::ApplicationException`.
 Code that rescued `Thrift::Exception` from `process` for these calls no longer sees it. A
 call whose arguments cannot be read still raises. In a subclass, the protected `processor`
 method now returns `nil` for a service name that is not registered instead of raising, and
