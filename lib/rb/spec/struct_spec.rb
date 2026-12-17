@@ -415,12 +415,20 @@ describe "Struct" do
 
       expect(narrow == wide).to be(false)
       expect(wide == narrow).to be(false)
+      expect(narrow.eql?(wide)).to be(false)
+      expect(wide.eql?(narrow)).to be(false)
       expect(narrow).to eq(same_narrow)
       expect(narrow).to eql(same_narrow)
       expect(narrow.hash).to eq(same_narrow.hash)
 
       expect({narrow => :value}[wide]).to be_nil
       expect(Set.new([narrow])).not_to include(wide)
+    end
+
+    it "hashes structs that differ in one field value differently" do
+      hashes = [1, 2, 3].map { |simple| SpecNamespace::Foo.new(simple: simple).hash }
+
+      expect(hashes.uniq.size).to eq(3)
     end
 
     it "matches a struct whose field holds Float::NAN by eql?, not by ==" do
@@ -451,6 +459,10 @@ describe "Struct" do
         expect(struct.some_enum).to eq(7)
         expect(Thrift::Serializer.new(factory.new).serialize(struct)).to eq(bytes)
       end
+    end
+
+    it "shows unset fields that are not optional in inspect" do
+      expect(SpecNamespace::Struct_with_union.new.inspect).to eq("<SpecNamespace::Struct_with_union fun_union:nil, integer32:nil, some_characters:nil>")
     end
 
     it "should pretty print binary fields" do
@@ -566,6 +578,103 @@ describe "Struct" do
           expect(error.type).to eq(Thrift::ProtocolException::SIZE_LIMIT)
         end
       end
+    end
+
+    [Thrift::BinaryProtocol, Thrift::CompactProtocol].each do |protocol_class|
+      describe "reading a container with element types the IDL does not declare through #{protocol_class}" do
+        trailing = "\xAB\xCD".b
+
+        {
+          "a map whose key type differs" => [
+            5, lambda { |protocol|
+              protocol.write_map_begin(Thrift::Types::STRING, Thrift::Types::MAP, 1)
+              protocol.write_string("pi")
+              protocol.write_map_begin(Thrift::Types::STRING, Thrift::Types::DOUBLE, 1)
+              protocol.write_string("e")
+              protocol.write_double(2.5)
+              protocol.write_map_end
+              protocol.write_map_end
+            },
+          ],
+          "a map whose value type differs" => [
+            5, lambda { |protocol|
+              protocol.write_map_begin(Thrift::Types::I32, Thrift::Types::STRING, 1)
+              protocol.write_i32(1)
+              protocol.write_string("not a map")
+              protocol.write_map_end
+            },
+          ],
+          "a map whose key and value types differ" => [
+            5, lambda { |protocol|
+              protocol.write_map_begin(Thrift::Types::STRING, Thrift::Types::STRING, 2)
+              2.times do |i|
+                protocol.write_string("key #{i}")
+                protocol.write_string("value #{i}")
+              end
+              protocol.write_map_end
+            },
+          ],
+          "a list" => [
+            4, lambda { |protocol|
+              protocol.write_list_begin(Thrift::Types::STRING, 2)
+              protocol.write_string("one")
+              protocol.write_string("two")
+              protocol.write_list_end
+            },
+          ],
+          "a set" => [
+            6, lambda { |protocol|
+              protocol.write_set_begin(Thrift::Types::I32, 2)
+              protocol.write_i32(7)
+              protocol.write_i32(8)
+              protocol.write_set_end
+            },
+          ],
+        }.each do |container, (field_id, write_value)|
+          field = SpecNamespace::Foo::FIELDS[field_id]
+
+          it "skips #{container} when reading the struct" do
+            transport = Thrift::MemoryBufferTransport.new
+            protocol = protocol_class.new(transport)
+            protocol.write_struct_begin("Foo")
+            protocol.write_field_begin(field[:name], field[:type], field_id)
+            write_value.call(protocol)
+            protocol.write_field_end
+            protocol.write_field_begin("simple", Thrift::Types::I32, 1)
+            protocol.write_i32(42)
+            protocol.write_field_end
+            protocol.write_field_stop
+            protocol.write_struct_end
+            transport.write(trailing)
+
+            struct = SpecNamespace::Foo.new
+            struct.read(protocol_class.new(transport))
+
+            expect(struct.public_send(field[:name])).to be_nil
+            expect(struct.simple).to eq(42)
+            expect(transport.read(transport.available)).to eq(trailing)
+          end
+
+          it "skips #{container} in the pure-Ruby field reader" do
+            transport = Thrift::MemoryBufferTransport.new
+            write_value.call(protocol_class.new(transport))
+            transport.write(trailing)
+
+            # Call the Ruby field reader even when the native struct reader is loaded.
+            value = SpecNamespace::Foo.new.read_field(protocol_class.new(transport), field)
+
+            expect(value).to be_nil
+            expect(transport.read(transport.available)).to eq(trailing)
+          end
+        end
+      end
+    end
+
+    it "validates before writing" do
+      transport = Thrift::MemoryBufferTransport.new
+
+      expect { Thrift::Test::SingleMapTestStruct.new.write(Thrift::BinaryProtocol.new(transport)) }.to raise_error(Thrift::ProtocolException, "Required field i32_map is unset!")
+      expect(transport.available).to eq(0)
     end
 
     it "should serialize false boolean fields correctly" do
