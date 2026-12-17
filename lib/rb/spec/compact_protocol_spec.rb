@@ -623,18 +623,40 @@ describe Thrift::CompactProtocol do
     expect(client.recv_Janky).to eq(2)
   end
 
-  it "should round-trip wrapped negative seqids in message headers" do
-    trans = Thrift::MemoryBufferTransport.new
-    writer = Thrift::CompactProtocol.new(trans)
+  it "should round-trip seqids at both ends of the signed 32-bit range in message headers" do
+    [-2147483648, -1, 2147483647].each do |sequence_id|
+      trans = Thrift::MemoryBufferTransport.new
+      writer = Thrift::CompactProtocol.new(trans)
 
-    writer.write_message_begin("test", Thrift::MessageTypes::CALL, -2147483648)
-    writer.write_message_end
+      writer.write_message_begin("test", Thrift::MessageTypes::CALL, sequence_id)
+      writer.write_message_end
 
-    reader = Thrift::CompactProtocol.new(trans)
-    name, type, seqid = reader.read_message_begin
-    expect(name).to eq("test")
-    expect(type).to eq(Thrift::MessageTypes::CALL)
-    expect(seqid).to eq(-2147483648)
+      reader = Thrift::CompactProtocol.new(trans)
+      name, type, seqid = reader.read_message_begin
+      expect(name).to eq("test")
+      expect(type).to eq(Thrift::MessageTypes::CALL)
+      expect(seqid).to eq(sequence_id)
+    end
+  end
+
+  it "should use the one-byte header up to a field id delta of 15 and a collection size of 14" do
+    {15 => [0xf5], 16 => [0x05, 0x20]}.each do |field_id, bytes|
+      trans = Thrift::MemoryBufferTransport.new
+      proto = Thrift::CompactProtocol.new(trans)
+      proto.write_struct_begin("Value")
+      proto.write_field_begin("value", Thrift::Types::I32, field_id)
+
+      expect(trans.read(trans.available).bytes).to eq(bytes)
+    end
+
+    {14 => [0xe5], 15 => [0xf5, 0x0f]}.each do |size, bytes|
+      [:write_list_begin, :write_set_begin].each do |method|
+        trans = Thrift::MemoryBufferTransport.new
+        Thrift::CompactProtocol.new(trans).public_send(method, Thrift::Types::I32, size)
+
+        expect(trans.read(trans.available).bytes).to eq(bytes)
+      end
+    end
   end
 
   it "should deal with fields following fields that have non-delta ids" do
@@ -965,7 +987,7 @@ describe Thrift::CompactProtocol do
   it "should reject a 32-bit varint with more than 5 continuation bytes" do
     trans = Thrift::MemoryBufferTransport.new(([0x80] * 6).pack("C*"))
     proto = Thrift::CompactProtocol.new(trans)
-    expect { proto.read_i32 }.to raise_error(Thrift::ProtocolException) do |e|
+    expect { proto.read_i32 }.to raise_error(Thrift::ProtocolException, "Variable-length int over 5 bytes.") do |e|
       expect(e.type).to eq(Thrift::ProtocolException::INVALID_DATA)
     end
   end

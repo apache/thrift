@@ -513,23 +513,39 @@ describe "JsonProtocol" do
           end
           expect(transport.available).to eq(0)
         end
+
+        transport = Thrift::MemoryBufferTransport.new
+        expect {
+          Thrift::JsonProtocol.new(transport).write_message_begin("method", value, 0)
+        }.to raise_error(::TypeError, "integer argument expected") do |error|
+          expect(error.class).to eq(::TypeError)
+        end
+        expect(transport.available).to eq(0)
       end
     end
 
     it "validates integer metadata ranges before writing any output" do
       [
-        [:write_message_begin, ["method", Thrift::MessageTypes::CALL], -(2**31), (2**31) - 1],
-        [:write_field_begin, ["field", Thrift::Types::I16], -(2**15), (2**15) - 1],
-        [:write_map_begin, [Thrift::Types::I16, Thrift::Types::I16], 0, (2**31) - 1],
-        [:write_list_begin, [Thrift::Types::I16], 0, (2**31) - 1],
-        [:write_set_begin, [Thrift::Types::I16], 0, (2**31) - 1],
-      ].each do |method, arguments, minimum, maximum|
+        [->(p, v) { p.write_message_begin("method", Thrift::MessageTypes::CALL, v) }, -(2**31), (2**31) - 1, ->(v) { "[1,\"method\",1,#{v}" }],
+        [->(p, v) { p.write_message_begin("method", v, 0) }, -(2**7), (2**7) - 1, ->(v) { "[1,\"method\",#{v},0" }],
+        [->(p, v) { p.write_field_begin("field", Thrift::Types::I16, v) }, -(2**15), (2**15) - 1, ->(v) { "#{v}{\"i16\"" }],
+        [->(p, v) { p.write_map_begin(Thrift::Types::I16, Thrift::Types::I16, v) }, 0, (2**31) - 1, ->(v) { "[\"i16\",\"i16\",#{v},{" }],
+        [->(p, v) { p.write_list_begin(Thrift::Types::I16, v) }, 0, (2**31) - 1, ->(v) { "[\"i16\",#{v}" }],
+        [->(p, v) { p.write_set_begin(Thrift::Types::I16, v) }, 0, (2**31) - 1, ->(v) { "[\"i16\",#{v}" }],
+      ].each do |write, minimum, maximum, expected_json|
         [minimum - 1, maximum + 1].each do |value|
           transport = Thrift::MemoryBufferTransport.new
           protocol = Thrift::JsonProtocol.new(transport)
 
-          expect { protocol.public_send(method, *arguments, value) }.to raise_error(RangeError)
+          expect { write.call(protocol, value) }.to raise_error(RangeError)
           expect(transport.available).to eq(0)
+        end
+
+        [minimum, maximum].each do |value|
+          transport = Thrift::MemoryBufferTransport.new
+          write.call(Thrift::JsonProtocol.new(transport), value)
+
+          expect(transport.read(transport.available)).to eq(expected_json.call(value))
         end
       end
     end
@@ -778,6 +794,7 @@ describe "JsonProtocol" do
         '"\u123"',
         '"\uD83D"',
         '"\uD83D\u0041"',
+        '"\uD83Dxxde00"',
         '"\uDE00"',
       ].each do |wire|
         protocol = Thrift::JsonProtocol.new(Thrift::MemoryBufferTransport.new(wire.b))
@@ -922,9 +939,8 @@ describe "JsonProtocol" do
           protocol = Thrift::JsonProtocol.new(transport)
           protocol.read_map_begin if wire.start_with?("[")
 
-          expect { protocol.read_i64 }.to raise_error(Thrift::ProtocolException) do |error|
+          expect { protocol.read_i64 }.to raise_error(Thrift::ProtocolException, "Numeric value is longer than 20 characters") do |error|
             expect(error.type).to eq(Thrift::ProtocolException::INVALID_DATA)
-            expect(error.message.bytesize).to be < 100
           end
           # Reading stops at the limit instead of consuming the whole token.
           expect(transport.available).to be >= digits.bytesize - 21
@@ -965,6 +981,17 @@ describe "JsonProtocol" do
       expect(@prot.read_i16).to eq(1)
       expect(@prot.read_i16).to eq(2)
       expect(@prot.read_map_end).to be_nil
+    end
+
+    it "rejects unquoted integer and double map keys" do
+      {"i16" => :read_i16, "dbl" => :read_double}.each do |type, method|
+        protocol = Thrift::JsonProtocol.new(Thrift::MemoryBufferTransport.new("[\"#{type}\",\"i16\",1,{1:2}]"))
+        protocol.read_map_begin
+
+        expect { protocol.public_send(method) }.to raise_error(Thrift::ProtocolException, "Expected '\"' got '1'.") do |error|
+          expect(error.type).to eq(Thrift::ProtocolException::INVALID_DATA)
+        end
+      end
     end
 
     it "validates the grammar of quoted integer and double map keys" do
