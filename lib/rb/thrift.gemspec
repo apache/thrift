@@ -11,7 +11,7 @@ Gem::Specification.new do |s|
   s.license     = "Apache-2.0"
   s.extensions  = ["ext/extconf.rb"]
 
-  s.required_ruby_version = ">= 3.0.0"
+  s.required_ruby_version = ">= 3.1.0"
 
   s.rdoc_options = %w[--line-numbers --inline-source --title Thrift --main README]
 

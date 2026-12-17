@@ -40,9 +40,9 @@ module Thrift
     def accept
       handle = @handle
       unless handle.nil?
-        # On Ruby 3.0, UNIXServer#accept can keep waiting after another thread
-        # closes the socket. From Ruby 3.4 it can take a connection and
-        # then raise IOError for the close, losing it (Ruby bug #22286).
+        # From Ruby 3.4, UNIXServer#accept can take a connection and then raise
+        # IOError when another thread closes the socket, losing the
+        # connection (Ruby bug #22286).
         until (sock = handle.accept_nonblock(exception: false)) != :wait_readable
           handle.wait_readable
         end

@@ -5,7 +5,7 @@ plugins:
 AllCops:
   DisabledByDefault: true
   SuggestExtensions: false
-  TargetRubyVersion: 3.0
+  TargetRubyVersion: 3.1
   Exclude:
     - "**/vendor/**/*"
 
