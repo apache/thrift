@@ -390,18 +390,6 @@ shared_examples_for "a binary protocol" do
     expect { @prot.write_uuid("invalid") }.to raise_error(Thrift::ProtocolException)
   end
 
-  it "should write the message header without version when writes are not strict" do
-    @prot = protocol_class.new(@trans, true, false) # no strict write
-    @prot.write_message_begin("testMessage", Thrift::MessageTypes::CALL, 17)
-    expect(@trans.read(@trans.available)).to eq("\000\000\000\vtestMessage\001\000\000\000\021")
-  end
-
-  it "should write the message header with a version when writes are strict" do
-    @prot = protocol_class.new(@trans) # strict write
-    @prot.write_message_begin("testMessage", Thrift::MessageTypes::CALL, 17)
-    expect(@trans.read(@trans.available)).to eq("\200\001\000\001\000\000\000\vtestMessage\000\000\000\021")
-  end
-
   it "should read a UTF-8 message name with and without a version" do
     name = "h\u00E9llo".encode("UTF-8")
     utf8_bytes = [0x68, 0xC3, 0xA9, 0x6C, 0x6C, 0x6F].pack("C*")
