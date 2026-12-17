@@ -294,6 +294,24 @@ gzip or deflate response is still inflated, and the limit counts the inflated bo
 sent after the end of the compressed data count too. Other responses, including partial
 ones with a `Content-Range`, are counted as received.
 
+`Thrift::NonblockingServer` now handles one request per connection at a time. Before, it
+read and queued every request a connection sent, and several workers could run requests
+from the same connection at once, so a fast call could reply before an earlier slow one.
+Now, while a worker handles a request, the server reads that connection only until the
+next request is complete. It keeps the rest of that last read, up to 1 MiB, which can
+hold many more small requests, and stops reading the connection until the last request
+it has read is with a worker. Anything more the client sends waits in the socket
+buffers, and once they fill, the client's writes block. Replies on a connection come
+back in the order of the requests. A client that pipelines calls on one connection still
+gets every reply, but the calls no longer run in parallel; open several connections to
+run calls in parallel. A client that sends many requests on one connection before it
+reads any reply can fill the socket buffers in both directions, as it already could with
+`SimpleServer` and `ThreadedServer`. The server then waits to write a reply while the
+client waits to write a request. With the default `client_timeout` of the server socket,
+the server closes the connection after that many seconds. With `client_timeout: nil` or
+`0`, the connection stays stuck and holds a worker until the client reads. Read replies
+while you write, or limit how many requests you send ahead.
+
 ### 0.25.0
 
 Ruby 2.7 support has been removed because the runtime reached end of life on
@@ -496,6 +514,15 @@ best-effort, not guaranteed.
   request and reply state on a single transport stream.
 - `Thrift::NonblockingServer` expects framed input. Use
   `Thrift::FramedTransport` with it on the wire.
+- `Thrift::NonblockingServer` handles one request per connection at a time and
+  replies in request order. Once the next request of a connection is complete,
+  it stops reading that connection until the last request it has read is with
+  a worker. It then holds the request being handled, the next request, and the
+  rest of the read that completed it, up to 1 MiB. Use several connections to
+  run calls in parallel. A client that sends requests without reading replies,
+  until the server can no longer write them, holds a worker until it reads or
+  until `client_timeout` closes the connection. With `client_timeout: nil` or
+  `0`, one such client per worker stops the server from answering anyone.
 - Client and server must agree on transport and protocol choices. If you
   switch to SSL, HTTP, header transport, zlib transport, compact protocol, or
   namespaced generated code, update both ends together.
