@@ -63,6 +63,14 @@ module Thrift
         # SSLServer prepares this context for session resumption; a context
         # assigned later is used from the next listen.
         @listener_context = @ssl_context
+        # With OpenSSL 3, a read that finds the client's stream ended without
+        # a TLS close_notify fails the session, so no reply the server still
+        # owes the client can be written. Read it as an ordinary end of stream,
+        # as over plain TCP: a request is only processed once its whole frame
+        # has arrived. A context already in use is frozen and keeps its options.
+        if OpenSSL::SSL.const_defined?(:OP_IGNORE_UNEXPECTED_EOF) && !@listener_context.frozen?
+          @listener_context.options |= OpenSSL::SSL::OP_IGNORE_UNEXPECTED_EOF
+        end
         @handle = OpenSSL::SSL::SSLServer.new(tcp_server, @listener_context).tap do |server|
           server.start_immediately = false
         end

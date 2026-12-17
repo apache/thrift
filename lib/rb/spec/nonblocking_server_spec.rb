@@ -1510,6 +1510,21 @@ describe "NonblockingServer" do
       expect(records.length).to be > 2
     end
 
+    it "replies to a request whose client ends its stream without a TLS close_notify" do
+      socket = Thrift::SSLSocket.new("localhost", @port, nil, create_client_ssl_context)
+      client = setup_tls_client(socket)
+      client.send_block
+      in_progress = io_manager.instance_variable_get(:@frames_in_progress)
+      Timeout.timeout(2) { sleep 0.01 while in_progress.empty? }
+
+      socket.to_io.close_write # a TCP half-close, with no close_notify before it
+      connections = io_manager.instance_variable_get(:@connections)
+      Timeout.timeout(2) { sleep 0.01 until connections.empty? } # the server has read the end of the stream
+      setup_tls_client.unblock(1)
+
+      expect { Timeout.timeout(2) { client.recv_block } }.not_to raise_error
+    end
+
     context "when a connection's stream ends inside a TLS record" do
       it "keeps serving other connections" do
         broken = Thrift::SSLSocket.new("localhost", @port, nil, create_client_ssl_context)

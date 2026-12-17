@@ -284,6 +284,15 @@ rather than through `close`, `accept` returns the connections that had already
 finished their handshake, then raises `IOError`, and the port can stay bound
 for up to a second.
 
+`Thrift::SSLServerSocket#listen` now sets `OpenSSL::SSL::OP_IGNORE_UNEXPECTED_EOF`
+on the context it listens with, when OpenSSL provides that option. A server no
+longer treats a client that ends its TLS stream without a `close_notify` as an
+error: it writes the replies it owes and then closes the connection, as it does
+over plain TCP. Before, OpenSSL 3 failed the connection, and the client got a
+TLS alert instead of its replies. The option is set on the context you pass in.
+A context that has already been used for a connection is frozen and keeps the
+options it has.
+
 `Thrift::HTTPClientTransport` now raises `Thrift::TransportException::SIZE_LIMIT` for a
 response body larger than `max_response_size`, and stops reading it. The option defaults to
 `Thrift::HTTPClientTransport::DEFAULT_MAX_RESPONSE_SIZE` (16,384,000 bytes, the default
@@ -534,8 +543,10 @@ best-effort, not guaranteed.
   it; pass `max_response_size:` to change the limit.
 - HTTPS client transport and `Thrift::SSLSocket` verify peers by default.
   When no SSL context is provided, `Thrift::SSLSocket` creates one with peer
-  verification and the system certificate store. Thrift passes a supplied
-  context to OpenSSL without reconfiguring it. `Thrift::SSLSocket` always
+  verification and the system certificate store. Thrift passes a context
+  supplied to `Thrift::SSLSocket` to OpenSSL without reconfiguring it;
+  `Thrift::SSLServerSocket` adds only `OpenSSL::SSL::OP_IGNORE_UNEXPECTED_EOF`
+  to its context, as described under 0.26.0. `Thrift::SSLSocket` always
   checks the certificate against `server_hostname` (or the connection host by
   default). `OpenSSL::SSL::SSLContext.new` defaults to
   `OpenSSL::SSL::VERIFY_NONE`, and setting `ca_file`, `ca_path`, or `cert_store`
