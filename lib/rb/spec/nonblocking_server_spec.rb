@@ -983,13 +983,19 @@ describe "NonblockingServer" do
   end
 
   describe "NonblockingServer connection failures" do
+    # An application error that inherits from Exception, which no rescue of
+    # the processor names.
+    class HandlerFailure < Exception; end
+
     let(:server_transport_class) { Thrift::ServerSocket }
 
     before(:each) do
       # A "big!" request gets a reply larger than the socket buffers hold, so
       # writing it times out while the client is not reading. A "slow" request
       # gets "pong" after a pause, a "hold" request once @release lets it go,
-      # and a "gate" request once @gate lets it go. A "fail" request raises.
+      # and a "gate" request once @gate lets it go. A "fail" request raises,
+      # and a "die!" or "frz!" request raises an exception outside
+      # StandardError, the latter frozen.
       # Anything else gets "pong" at once.
       @write_failures = Queue.new
       @held = Queue.new
@@ -1012,6 +1018,9 @@ describe "NonblockingServer" do
           @gate.pop
         end
         raise "processor failed" if request == "fail"
+        raise HandlerFailure, "handler failed" if request == "die!"
+        # A frozen exception has no backtrace.
+        raise HandlerFailure.new("handler failed").freeze if request == "frz!"
 
         reply = request == "big!" ? "x" * (32 * 1024 * 1024) : "pong"
         oprot.trans.write(reply)
@@ -1149,6 +1158,25 @@ describe "NonblockingServer" do
       other = connect
       other.write(frame("ping"))
       expect(Timeout.timeout(2) { other.read(8) }).to eq(frame("pong"))
+    end
+
+    it "keeps its workers, closes the connection, and logs it when a handler raises outside StandardError" do
+      # More such calls than the server has workers.
+      %w[frz! frz! die!].each do |request|
+        client = connect
+        client.write(frame(request))
+        expect(Timeout.timeout(2) { client.read }).to eq("") # the server closed the connection
+      end
+      # The worker logs after it closes the connection.
+      Timeout.timeout(2) { sleep 0.01 until @log.string.scan("handler failed").size == 3 }
+      errors = logged_messages.select { |severity, _| severity == "ERROR" }
+      expect(errors.size).to eq(3)
+      expect(errors.map(&:last)).to all(include("HandlerFailure"))
+      expect(errors.map(&:last)).to include(a_string_including(__FILE__)) # the backtrace of "die!"
+
+      client = connect
+      client.write(frame("ping"))
+      expect(Timeout.timeout(2) { client.read(8) }).to eq(frame("pong"))
     end
 
     it "keeps serving other connections after a worker closes a connection select is waiting on" do

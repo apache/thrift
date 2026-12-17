@@ -577,7 +577,10 @@ module Thrift
                 itrans = @transport_factory.get_transport(membuf)
                 iprot = @protocol_factory.get_protocol(itrans)
                 @processor.process(iprot, oprot)
-              rescue StandardError, ScriptError, SystemStackError => e
+              rescue SystemExit
+                # exit in a handler ends the process, as it does in any thread.
+                raise
+              rescue ::Exception => e # rubocop:disable Lint/RescueException
                 # The call got no reply: end the connection, as the other
                 # servers do, so that the client does not read the reply to a
                 # later call as this one's. Writing a reply closes the
@@ -586,13 +589,19 @@ module Thrift
                 # which is logged without a backtrace. A frame that ends
                 # before its message does raises EOFError from the memory
                 # buffer it is read from.
+                #
+                # An exception outside StandardError, such as an application
+                # error that inherits from Exception, ends the call the same
+                # way: the worker keeps serving, so that the server keeps its
+                # number of workers.
                 undecodable = (e.is_a?(TransportException) || e.is_a?(ProtocolException) || e.is_a?(EOFError)) &&
                               fd.open?
                 @close_connection.call(fd) if fd.open?
                 if undecodable
                   @logger.debug "Closed a connection after a frame that could not be decoded: #{e.inspect}"
                 else
-                  @logger.error "#{Thread.current.inspect} raised error: #{e.inspect}\n#{e.backtrace.join("\n")}"
+                  # A frozen exception has no backtrace.
+                  @logger.error "#{Thread.current.inspect} raised error: #{e.inspect}\n#{e.backtrace.to_a.join("\n")}"
                 end
               ensure
                 @frame_done.call(fd)
