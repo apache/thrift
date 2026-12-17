@@ -303,14 +303,22 @@ hold many more small requests, and stops reading the connection until the last r
 it has read is with a worker. Anything more the client sends waits in the socket
 buffers, and once they fill, the client's writes block. Replies on a connection come
 back in the order of the requests. A client that pipelines calls on one connection still
-gets every reply, but the calls no longer run in parallel; open several connections to
-run calls in parallel. A client that sends many requests on one connection before it
-reads any reply can fill the socket buffers in both directions, as it already could with
-`SimpleServer` and `ThreadedServer`. The server then waits to write a reply while the
-client waits to write a request. With the default `client_timeout` of the server socket,
-the server closes the connection after that many seconds. With `client_timeout: nil` or
-`0`, the connection stays stuck and holds a worker until the client reads. Read replies
-while you write, or limit how many requests you send ahead.
+gets every reply until a call fails, as described below, but the calls no longer run in
+parallel; open several connections to run calls in parallel. A client that sends many
+requests on one connection before it reads any reply can fill the socket buffers in both
+directions, as it already could with `SimpleServer` and `ThreadedServer`. The server then
+waits to write a reply while the client waits to write a request. With the default
+`client_timeout` of the server socket, the server closes the connection after that many
+seconds. With `client_timeout: nil` or `0`, the connection stays stuck and holds a worker
+until the client reads. Read replies while you write, or limit how many requests you send
+ahead.
+
+`Thrift::NonblockingServer` now closes a connection after a call whose processor raised
+an error, as `SimpleServer`, `ThreadedServer` and `ThreadPoolServer` do, and runs none of
+the calls the client sent after it on that connection. It still logs the error with its
+backtrace. Before, it kept the connection open and answered the later calls, so a client
+that pipelined calls read the reply to a later call as the reply to the failed one. A
+`Thrift::MultiplexedProcessor` raises such an error for a service name it does not know.
 
 ### 0.25.0
 

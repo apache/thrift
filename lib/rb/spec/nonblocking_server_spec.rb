@@ -1134,16 +1134,21 @@ describe "NonblockingServer" do
       @release << true
     end
 
-    it "still logs a processor failure with its backtrace and keeps the connection" do
+    it "closes a connection after a processor failure, drops its later requests, and logs the failure with its backtrace" do
       client = connect
-      client.write(frame("fail"))
+      client.write(frame("fail") + frame("ping"))
+
+      expect(Timeout.timeout(2) { client.read }).to eq("") # no reply to either request
+      expect(Timeout.timeout(2) { @started.pop }).to eq("fail")
+      expect(@started).to be_empty # the ping was not processed
       Timeout.timeout(2) { sleep 0.01 until @log.string.include?("processor failed") }
       errors = logged_messages.select { |severity, _| severity == "ERROR" }
       expect(errors.size).to eq(1)
       expect(errors.first[1]).to include("processor failed").and include(__FILE__)
 
-      client.write(frame("ping"))
-      expect(Timeout.timeout(2) { client.read(8) }).to eq(frame("pong"))
+      other = connect
+      other.write(frame("ping"))
+      expect(Timeout.timeout(2) { other.read(8) }).to eq(frame("pong"))
     end
 
     it "keeps serving other connections after a worker closes a connection select is waiting on" do
