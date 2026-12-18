@@ -25,8 +25,6 @@
 ID buf_ivar_id;
 ID index_ivar_id;
 
-ID slice_method_id;
-
 int GARBAGE_BUFFER_SIZE;
 static VALUE transport_exception_class;
 static VALUE transport_negative_size;
@@ -71,20 +69,16 @@ VALUE rb_thrift_memory_buffer_read(VALUE self, VALUE length_value) {
     rb_exc_raise(rb_funcall(transport_exception_class, new_method_id, 2, transport_negative_size, rb_str_new2("Negative size")));
   }
 
-  VALUE index_value = rb_ivar_get(self, index_ivar_id);
-  long index = NUM2LONG(index_value);
+  long index = NUM2LONG(rb_ivar_get(self, index_ivar_id));
 
   VALUE buf = GET_BUF(self);
-  VALUE data = rb_funcall(buf, slice_method_id, 2, index_value, length_value);
+  long remaining = RSTRING_LEN(buf) - index;
+  long count = length < remaining ? (long)length : remaining;
+  VALUE data = rb_str_subseq(buf, index, count);
 
-  if (length > RSTRING_LEN(buf) - index) {
-    index = RSTRING_LEN(buf);
-  } else {
-    index += (long)length;
-  }
-  compact_buffer(self, buf, index);
+  compact_buffer(self, buf, index + count);
 
-  if (RSTRING_LEN(data) < length) {
+  if (count < length) {
     rb_exc_raise(rb_funcall(transport_exception_class, new_method_id, 2, transport_end_of_file, rb_str_new2("Not enough bytes remain in memory buffer")));
   }
 
@@ -179,7 +173,6 @@ void Init_memory_buffer(void) {
   buf_ivar_id = rb_intern("@buf");
   index_ivar_id = rb_intern("@index");
 
-  slice_method_id = rb_intern("slice");
   new_method_id = rb_intern("new");
 
   GARBAGE_BUFFER_SIZE = FIX2INT(rb_const_get(thrift_memory_buffer_class, rb_intern("GARBAGE_BUFFER_SIZE")));
