@@ -64,8 +64,9 @@ module Thrift
 
       read_frame if @index >= @rbuf.length
 
+      rest = @rbuf.bytesize - @index
       @index += sz
-      @rbuf.slice(@index - sz, sz) || Bytes.empty_byte_buffer
+      @rbuf.slice(@index - sz, sz < rest ? sz : rest) || Bytes.empty_byte_buffer
     ensure
       clear_consumed_read_buffer if @rbuf && @index >= @rbuf.size
     end

@@ -97,7 +97,8 @@ module Thrift
 
       fill_read_buffer if @rbuf.empty?
 
-      data = @rbuf.byteslice(@index, sz)
+      rest = @rbuf.bytesize - @index
+      data = @rbuf.byteslice(@index, sz < rest ? sz : rest)
       @message_size += data.bytesize
       if @message_size > @max_decompressed_size
         raise TransportException.new(

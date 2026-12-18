@@ -127,6 +127,17 @@ describe Thrift::ZlibTransport do
     expect(transport.read_all(11)).to eq("hello world")
   end
 
+  [(2**31) - 1, 2**31].each do |size|
+    it "returns the rest of the inflated data when asked for #{size} bytes" do
+      transport = described_class.new(ZlibSpecPipe.new(deflate_messages("abcd")))
+      expect(transport.read(1)).to eq("a")
+
+      data = transport.read(size)
+      expect(data.bytesize).to eq(3)
+      expect(data).to eq("bcd")
+    end
+  end
+
   it "returns strings that do not keep the rest of the inflated data alive" do
     payload = (0...100_000).map { |i| (97 + (i % 26)).chr }.join
     transport = described_class.new(ZlibSpecPipe.new(deflate_messages(payload)))
