@@ -9,11 +9,14 @@ GEM
   specs:
     ast (2.4.3)
     cgi (0.5.0)
+    cgi (0.5.0-java)
     daemons (1.4.1)
     diff-lcs (1.6.2)
     docile (1.4.1)
     eventmachine (1.2.7)
+    eventmachine (1.2.7-java)
     json (2.19.9)
+    json (2.19.9-java)
     language_server-protocol (3.17.0.5)
     lint_roller (1.1.0)
     logger (1.7.0)
@@ -24,6 +27,7 @@ GEM
       racc
     prism (1.9.0)
     racc (1.8.1)
+    racc (1.8.1-java)
     rack (2.2.26)
     rack-test (0.8.3)
       rack (>= 1.0, < 3)
@@ -83,6 +87,7 @@ PLATFORMS
   arm64-darwin
   arm64-linux
   ruby
+  universal-java
   x86_64-darwin
   x86_64-linux
 

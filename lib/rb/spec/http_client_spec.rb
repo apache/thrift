@@ -557,7 +557,7 @@ describe "Thrift::HTTPClientTransport" do
   end
 
   context "input lifetime" do
-    it "releases real responses while idle and preserves unread data after a failed request" do
+    it "releases real responses while idle and preserves unread data after a failed request", skip_jruby: "GC.start does not promise to collect unreachable objects on JRuby" do
       listener = TCPServer.new("127.0.0.1", 0)
       server = Thread.new do
         [200, 503, 200].each_with_index do |status, index|

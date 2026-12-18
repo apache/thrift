@@ -41,13 +41,16 @@ GEM
       bigdecimal
       samovar (~> 2.1)
     bigdecimal (4.1.2)
+    bigdecimal (4.1.2-java)
     cgi (0.5.2)
+    cgi (0.5.2-java)
     console (1.36.0)
       fiber-annotation
       fiber-local (~> 1.1)
       json
     daemons (1.4.1)
     eventmachine (1.2.7)
+    eventmachine (1.2.7-java)
     falcon (0.55.5)
       async
       async-container (~> 0.20)
@@ -68,7 +71,9 @@ GEM
     io-endpoint (0.17.2)
     io-event (1.19.1)
     io-stream (0.13.1)
+    jruby-openssl (0.19.6-java)
     json (2.19.9)
+    json (2.19.9-java)
     language_server-protocol (3.17.0.5)
     lint_roller (1.1.0)
     localhost (1.8.0)
@@ -76,7 +81,10 @@ GEM
     logger (1.7.0)
     metrics (0.15.0)
     nio4r (2.7.5)
+    nio4r (2.7.5-java)
     openssl (4.0.2)
+    openssl (4.0.2-java)
+      jruby-openssl (~> 0.14)
     ostruct (0.6.3)
     parallel (1.27.0)
     parser (3.3.10.1)
@@ -98,7 +106,10 @@ GEM
     protocol-url (0.4.0)
     puma (7.2.1)
       nio4r (~> 2.0)
+    puma (7.2.1-java)
+      nio4r (~> 2.0)
     racc (1.8.1)
+    racc (1.8.1-java)
     rack (2.2.26)
     rainbow (3.1.1)
     regexp_parser (2.11.3)
@@ -142,6 +153,7 @@ PLATFORMS
   arm64-darwin
   arm64-linux
   ruby
+  universal-java
   x86_64-darwin
   x86_64-linux
 

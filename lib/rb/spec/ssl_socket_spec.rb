@@ -49,6 +49,15 @@ describe "SSLSocket" do
 
     it_should_behave_like "a socket"
 
+    it "should return a nonblocking read when the TLS socket reports no buffered byte count" do
+      # JRuby-OpenSSL before 0.16.1, which JRuby 10.0.2.0 bundles, returns nil.
+      @socket.open
+      allow(@handle).to receive(:pending).and_return(nil)
+      expect(@handle).to receive(:read_nonblock).with(17, exception: false).once.and_return("test data")
+      expect(@socket.read_nonblock(17)).to eq("test data")
+      expect(@socket).to be_open
+    end
+
     it "should raise a TransportException when it cannot open a ssl socket" do
       allow(Addrinfo).to receive(:foreach).and_raise(SocketError.new("lookup failed"))
       expect { @socket.open }.to raise_error(Thrift::TransportException) do |e|

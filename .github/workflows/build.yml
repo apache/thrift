@@ -1564,7 +1564,8 @@ jobs:
     name: lib-ruby (${{ matrix.ruby-version }}) ${{ matrix.skip-build-ext && 'noext' || '' }}
     strategy:
       matrix:
-        ruby-version: ["3.1", "3.2", "3.3", "3.4", "4.0", "head"]
+        # JRuby and TruffleRuby run threads in parallel, which CRuby's global lock does not.
+        ruby-version: ["3.1", "3.2", "3.3", "3.4", "4.0", "head", "jruby", "truffleruby"]
         skip-build-ext: [false]
         include:
           - ruby-version: "3.1"
@@ -1573,7 +1574,8 @@ jobs:
     env:
       SKIP_BUILD_EXT: ${{ matrix.skip-build-ext && '1' || '' }}
       BUNDLER_VERSION: ${{ case(matrix.ruby-version == 'head', '0', '2.2.34') }} # Bundler version is managed via setup-ruby action, not Bundler itself
-      BUNDLE_WITHOUT: ${{ case(matrix.ruby-version == 'head', 'thin_http_server', '') }} # thin pulls in eventmachine, which does not compile on Ruby 4.1+
+      # thin pulls in eventmachine, which does not compile on Ruby 4.1+, JRuby or TruffleRuby
+      BUNDLE_WITHOUT: ${{ case(contains(fromJSON('["head", "jruby", "truffleruby"]'), matrix.ruby-version), 'thin_http_server', '') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

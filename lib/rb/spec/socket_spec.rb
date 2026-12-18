@@ -177,6 +177,8 @@ describe "Socket" do
       socket.timeout = 1
       peer.write("A")
 
+      # TruffleRuby calls clock_gettime itself, with a unit.
+      allow(Process).to receive(:clock_gettime).and_call_original
       expect(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC).and_return(100.0, 100.0, 101.0)
 
       expect { socket.read_all(2) }.to raise_error(Thrift::TransportException) { |error|

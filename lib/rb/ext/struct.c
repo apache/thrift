@@ -720,6 +720,8 @@ static VALUE read_struct_fields(VALUE data) {
         // read the value
         VALUE name = rb_hash_aref(field_info, name_sym);
         VALUE value = read_anything(protocol, field_type, field_info, context->remaining_depth);
+        // TruffleRuby's rb_ivar_set writes to a frozen object without raising.
+        rb_check_frozen(self);
         rb_ivar_set(self, field_ivar_id(self, name), value);
         if (!NIL_P(context->unread_fields)) {
           rb_hash_delete(context->unread_fields, field_id);
