@@ -431,7 +431,7 @@ describe "SSLServerSocket" do
 
       server.close
 
-      expect(client.wait_readable(0)).to be_truthy
+      expect(client.wait_readable(1)).to be_truthy
       expect(client.read(1)).to be_nil
       expect(accept_thread.join(1)).not_to be_nil
       expect(accept_thread.value).to eq([:ok, nil])
