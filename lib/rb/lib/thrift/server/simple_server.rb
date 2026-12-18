@@ -28,9 +28,17 @@ module Thrift
         prot = @protocol_factory.get_protocol(trans)
         begin
           process_client(client, prot)
-        rescue StandardError, ScriptError, SystemStackError => e
-          # Any other error raised while serving this one client must not end
-          # the accept loop. Log it, close the connection, and keep serving.
+        rescue SystemExit, SignalException
+          # serve runs in the caller's thread, which gets Interrupt on Ctrl-C.
+          raise
+        rescue ::Exception => e # rubocop:disable Lint/RescueException
+          # A Timeout around serve raises Timeout::ExitException in this
+          # thread, which must end serve as well.
+          raise if defined?(Timeout::ExitException) && e.is_a?(Timeout::ExitException)
+
+          # Any other error raised while serving this one client, such as an
+          # application error that inherits from Exception, must not end the
+          # accept loop. Log it, close the connection, and keep serving.
           @logger.error("Error while serving a client connection: #{e.inspect}")
         ensure
           close_client(client, trans)
