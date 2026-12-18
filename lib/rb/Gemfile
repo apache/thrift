@@ -7,6 +7,9 @@ gemspec
 gem "cgi"
 gem "ostruct"
 
+# For rake spec:coverage. SimpleCov 1.x needs Ruby 3.3 or newer.
+gem "simplecov", "~> 0.22.0", require: false
+
 group :thin_http_server do
   gem "thin", "~> 1.7"
 end
