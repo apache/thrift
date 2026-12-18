@@ -304,6 +304,18 @@ describe "BaseTransport" do
       expect(ftrans.read(16)).to eq("a frame")
     end
 
+    [(2**31) - 1, 2**31].each do |size|
+      it "should return the rest of the frame when asked for #{size} bytes" do
+        ftrans = Thrift::FramedTransport.new(Thrift::MemoryBufferTransport.new([4].pack("N") + "abcd"))
+        expect(ftrans.read(1)).to eq("a")
+
+        data = ftrans.read(size)
+        # Check the size first: a string with the wrong size can be too large to print.
+        expect(data.bytesize).to eq(3)
+        expect(data).to eq("bcd")
+      end
+    end
+
     it "should return nothing if asked for <= 0" do
       expect(Thrift::FramedTransport.new(@trans).read(-2)).to eq("")
     end
