@@ -147,12 +147,19 @@ describe "SSLServerSocket" do
       stop_thread(accept_thread)
     end
 
-    it "can be closed from a signal handler while accept waits", skip_jruby: "on JRuby, accept does not return after a signal handler closes the server socket", skip_truffleruby: "on TruffleRuby, closing a server socket does not wake a thread in accept" do
+    it "can be closed from a signal handler while accept waits", skip_jruby: "on JRuby, accept does not return after a signal handler closes the server socket" do
       server = build_server(client_timeout: 1)
       accept_thread = capture_accept(server)
       sleep 0.1 # let accept start waiting
       closed = Queue.new
+      lockable = nil
       previous = Signal.trap("USR1") do
+        # CRuby does not let a signal handler take a lock; TruffleRuby does.
+        lockable = begin
+          Mutex.new.synchronize { true }
+        rescue ThreadError
+          false
+        end
         server.close
         closed << :closed
       rescue Exception => e # rubocop:disable Lint/RescueException
@@ -163,7 +170,11 @@ describe "SSLServerSocket" do
 
       expect(Timeout.timeout(1) { closed.pop }).to eq(:closed)
       expect(server).to be_closed
-      expect(accept_thread.join(2)&.value&.last).to be_a(IOError)
+      # Without its lock, close closes only the listening socket, and accept
+      # raises IOError. With it, close runs as in any other thread, and
+      # accept returns nil.
+      expected = lockable ? [:ok, nil] : [:error, a_kind_of(IOError)]
+      expect(accept_thread.join(2)&.value).to match(expected)
     ensure
       Signal.trap("USR1", previous || "DEFAULT")
       server&.close

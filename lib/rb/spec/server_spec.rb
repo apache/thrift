@@ -757,7 +757,7 @@ describe "Server" do
         expect(@log.string).to be_empty
       end
 
-      it "returns from serve once the server transport is closed and the running call has finished", skip_truffleruby: "on TruffleRuby, closing a server socket does not wake a thread in accept" do
+      it "returns from serve once the server transport is closed and the running call has finished" do
         entered = Queue.new
         release = Queue.new
         handler = Object.new
@@ -1125,7 +1125,7 @@ describe "Server" do
       expect(@handled).to be_empty
     end
 
-    it "waits for the threaded connection to finish closing", skip_truffleruby: "on TruffleRuby, closing a server socket does not wake a thread in accept" do
+    it "waits for the threaded connection to finish closing" do
       closing = Queue.new
       release = Queue.new
       factory = Thrift::BufferedTransportFactory.new
@@ -1178,7 +1178,7 @@ describe "Server" do
     [Thrift::SimpleServer, Thrift::ThreadedServer, Thrift::ThreadPoolServer].each do |server_class|
       kind = server_class.name.split("::").last
 
-      context "on #{kind}", skip_truffleruby: ("on TruffleRuby, closing a server socket does not wake a thread in accept" unless server_class == Thrift::SimpleServer) do
+      context "on #{kind}" do
         let(:server) { server_class.new(@processor, @server_transport, @transport_factory, logger: Logger.new(@log)) }
 
         it "does not process the next buffered request" do

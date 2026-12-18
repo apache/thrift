@@ -127,6 +127,35 @@ describe "UNIXSocket" do
       @socket.close
     end
 
+    it "should raise IOError from accept once another thread closes it" do
+      dir = Dir.mktmpdir("thrift_unix_spec")
+      server = Thrift::UNIXServerSocket.new(File.join(dir, "server.sock"))
+      server.listen
+      waiting = Queue.new
+      allow(server.handle).to receive(:wait_readable).and_wrap_original do |wait, *args|
+        waiting << true
+        wait.call(*args)
+      end
+      accept_thread = Thread.new do
+        server.accept
+      rescue IOError => e
+        e
+      end
+      Timeout.timeout(2) do
+        waiting.pop
+        Thread.pass until accept_thread.status == "sleep"
+      end
+
+      server.close
+
+      expect(accept_thread.join(2)).not_to be_nil
+      expect(accept_thread.value).to be_a(IOError)
+    ensure
+      server&.close
+      accept_thread&.kill&.join
+      FileUtils.remove_entry(dir) if dir
+    end
+
     it "should return nil when accepting if there is no handle" do
       expect(@socket.accept).to be_nil
     end
