@@ -291,7 +291,11 @@ class TProtocolBase(object):
             raise TProtocolException(type=TProtocolException.INVALID_DATA,
                                      message='Invalid type %d' % (ttype))
         reader_func = getattr(self, reader_name)
-        read = (lambda: reader_func(espec)) if is_container else reader_func
+        if ttype == TType.I32 and espec is not None:
+            def read():
+                return espec(reader_func())
+        else:
+            read = (lambda: reader_func(espec)) if is_container else reader_func
         while True:
             yield read()
 

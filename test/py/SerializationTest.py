@@ -22,6 +22,7 @@
 from ThriftTest.ttypes import (
     Bonk,
     Bools,
+    Insanity,
     LargeDeltas,
     ListBonks,
     NestedListsBonk,
@@ -29,6 +30,7 @@ from ThriftTest.ttypes import (
     NestedListsI32x3,
     NestedMixedx2,
     Numberz,
+    SomeUnion,
     VersioningTestV1,
     VersioningTestV2,
     Xtruct,
@@ -44,6 +46,8 @@ from DebugProtoTest.ttypes import CompactProtoTestStruct, Empty
 from thrift.transport import TTransport
 from thrift.protocol import TBinaryProtocol, TCompactProtocol, TJSONProtocol
 from thrift.TSerialization import serialize, deserialize
+from thrift.Thrift import TType
+import enum
 import unittest
 
 
@@ -346,6 +350,38 @@ class AbstractTest(unittest.TestCase):
         for cur_list in serde_vec.lister:
             out_list = self._collapseLinkedList(cur_list)
             self.assertEqual(golden_list, out_list)
+
+    def testEnumMapKeys(self):
+        """Enum map keys decode to the type of Numberz.ONE: the enum with py:enum, else int."""
+        union = SomeUnion(map_thing={Numberz.ONE: 1, Numberz.FIVE: 5})
+        serde_union = self._deserialize(SomeUnion, self._serialize(union))
+        insanity = Insanity(userMap={Numberz.TWO: 2}, xtructs=[])
+        prot = self.protocol_factory.getProtocol(
+            TTransport.TMemoryBuffer(self._serialize(insanity)))
+        serde_insanity = Insanity.read(prot)
+        self.assertEqual(union, serde_union)
+        self.assertEqual(insanity, serde_insanity)
+        for key in list(serde_union.map_thing) + list(serde_insanity.userMap):
+            self.assertIs(type(Numberz.ONE), type(key))
+
+    def testUnknownEnumMapKey(self):
+        """With py:enum, an unknown enum map key raises ValueError, like an unknown enum field."""
+        buf = TTransport.TMemoryBuffer()
+        prot = self.protocol_factory.getProtocol(buf)
+        prot.writeStructBegin('SomeUnion')
+        prot.writeFieldBegin('map_thing', TType.MAP, 1)
+        prot.writeMapBegin(TType.I32, TType.I64, 1)
+        prot.writeI32(99)
+        prot.writeI64(1)
+        prot.writeMapEnd()
+        prot.writeFieldEnd()
+        prot.writeFieldStop()
+        prot.writeStructEnd()
+        if issubclass(Numberz, enum.Enum):
+            with self.assertRaises(ValueError):
+                self._deserialize(SomeUnion, buf.getvalue())
+        else:
+            self.assertEqual({99: 1}, self._deserialize(SomeUnion, buf.getvalue()).map_thing)
 
 
 class NormalBinaryTest(AbstractTest):
