@@ -143,6 +143,60 @@ describe "Union" do
       }
     end
 
+    it "rejects a Hash with more than one field in the constructor" do
+      expect { SpecNamespace::My_union.new(integer32: 25, some_characters: "blah!") }.to raise_error(StandardError, "SpecNamespace::My_union cannot be instantiated with more than one field!")
+    end
+
+    it "rejects an unknown field name in the constructor" do
+      expect { SpecNamespace::My_union.new(:not_a_field, 25) }.to raise_error(StandardError, "SpecNamespace::My_union does not contain a field named not_a_field!")
+    end
+
+    it "rejects a field name with a nil value in the constructor" do
+      expect { SpecNamespace::My_union.new(:integer32, nil) }.to raise_error(StandardError, "Union SpecNamespace::My_union cannot be instantiated with setfield and nil value!")
+    end
+
+    it "rejects a value without a field name in the constructor" do
+      expect { SpecNamespace::My_union.new(nil, 25) }.to raise_error(StandardError, "Value provided, but no name!")
+    end
+
+    it "rejects a value of the wrong type in the constructor" do
+      expect { SpecNamespace::My_union.new(:integer32, "25") }.to raise_error(Thrift::TypeError)
+    end
+
+    it "rejects a value of the wrong type in a field setter" do
+      union = SpecNamespace::My_union.new(:integer32, 25)
+
+      expect { union.integer32 = "25" }.to raise_error(Thrift::TypeError)
+      expect(union.get_value).to eq(25)
+    end
+
+    it "validates before writing" do
+      transport = Thrift::MemoryBufferTransport.new
+
+      expect { SpecNamespace::My_union.new.write(Thrift::BinaryProtocol.new(transport)) }.to raise_error(Thrift::ProtocolException, "Union fields are not set.")
+      expect(transport.available).to eq(0)
+    end
+
+    [Thrift::BinaryProtocol, Thrift::CompactProtocol].each do |protocol_class|
+      it "rejects a payload with two fields through #{protocol_class}" do
+        transport = Thrift::MemoryBufferTransport.new
+        protocol = protocol_class.new(transport)
+        protocol.write_struct_begin("My_union")
+        protocol.write_field_begin("integer32", Thrift::Types::I32, 4)
+        protocol.write_i32(25)
+        protocol.write_field_end
+        protocol.write_field_begin("some_characters", Thrift::Types::STRING, 7)
+        protocol.write_string("blah!")
+        protocol.write_field_end
+        protocol.write_field_stop
+        protocol.write_struct_end
+
+        expect { SpecNamespace::My_union.new.read(protocol_class.new(transport)) }.to raise_error(Thrift::ProtocolException) { |error|
+          expect(error.type).to eq(Thrift::ProtocolException::INVALID_DATA)
+        }
+      end
+    end
+
     it "should not be equal to nil" do
       union = SpecNamespace::My_union.new
       expect(union).not_to eq(nil)
