@@ -253,19 +253,77 @@ describe "BaseProtocol" do
       expect { @prot.skip(Thrift::Types::BOOL, 1) }.not_to raise_error
     end
 
-    it "should reject negative container sizes while skipping" do
-      expect(@prot).to receive(:read_list_begin).and_return([Thrift::Types::I32, -1])
+    # An unknown element type makes skip raise at the first element, which shows
+    # that a size it accepted reached the element loop.
+    CONTAINER_HEADERS = {
+      Thrift::Types::MAP => ->(size) { [:read_map_begin, [99, 99, size]] },
+      Thrift::Types::SET => ->(size) { [:read_set_begin, [99, size]] },
+      Thrift::Types::LIST => ->(size) { [:read_list_begin, [99, size]] },
+    }
 
-      expect { @prot.skip(Thrift::Types::LIST) }.to raise_error(Thrift::ProtocolException, "Negative size") do |e|
-        expect(e.type).to eq(Thrift::ProtocolException::NEGATIVE_SIZE)
+    it "should reject negative container sizes while skipping" do
+      CONTAINER_HEADERS.each do |type, header|
+        method, result = header.call(-1)
+        expect(@prot).to receive(method).and_return(result)
+
+        expect { @prot.skip(type) }.to raise_error(Thrift::ProtocolException, "Negative size") do |e|
+          expect(e.type).to eq(Thrift::ProtocolException::NEGATIVE_SIZE)
+        end
       end
     end
 
     it "should reject container sizes above the signed 32-bit range while skipping" do
-      expect(@prot).to receive(:read_list_begin).and_return([Thrift::Types::I32, 1 << 31])
+      CONTAINER_HEADERS.each do |type, header|
+        method, result = header.call(1 << 31)
+        expect(@prot).to receive(method).and_return(result)
 
-      expect { @prot.skip(Thrift::Types::LIST) }.to raise_error(Thrift::ProtocolException, "Container size limit exceeded") do |e|
-        expect(e.type).to eq(Thrift::ProtocolException::SIZE_LIMIT)
+        expect { @prot.skip(type) }.to raise_error(Thrift::ProtocolException, "Container size limit exceeded") do |e|
+          expect(e.type).to eq(Thrift::ProtocolException::SIZE_LIMIT)
+        end
+      end
+    end
+
+    it "should accept container sizes from zero to the signed 32-bit maximum while skipping" do
+      CONTAINER_HEADERS.each do |type, header|
+        method, result = header.call(0)
+        expect(@prot).to receive(method).and_return(result)
+        expect { @prot.skip(type) }.not_to raise_error
+
+        method, result = header.call((1 << 31) - 1)
+        expect(@prot).to receive(method).and_return(result)
+
+        expect { @prot.skip(type) }.to raise_error(Thrift::ProtocolException, "Invalid data") do |e|
+          expect(e.type).to eq(Thrift::ProtocolException::INVALID_DATA)
+        end
+      end
+    end
+
+    it "should spend one level of skip depth on each container element" do
+      # Each payload nests three levels deep: the outer container, the inner
+      # list or set, and an i32. The map payloads check key and value separately.
+      depth = 3
+      payloads = {
+        "list<list<i32>>" => [Thrift::Types::LIST, [[:write_list_begin, Thrift::Types::LIST, 1], [:write_list_begin, Thrift::Types::I32, 1], [:write_i32, 1]]],
+        "set<set<i32>>" => [Thrift::Types::SET, [[:write_set_begin, Thrift::Types::SET, 1], [:write_set_begin, Thrift::Types::I32, 1], [:write_i32, 1]]],
+        "map<list<i32>,i32>" => [Thrift::Types::MAP, [[:write_map_begin, Thrift::Types::LIST, Thrift::Types::I32, 1], [:write_list_begin, Thrift::Types::I32, 1], [:write_i32, 1], [:write_i32, 2]]],
+        "map<i32,list<i32>>" => [Thrift::Types::MAP, [[:write_map_begin, Thrift::Types::I32, Thrift::Types::LIST, 1], [:write_i32, 1], [:write_list_begin, Thrift::Types::I32, 1], [:write_i32, 2]]],
+      }
+
+      payloads.each do |name, (type, writes)|
+        [depth, depth - 1].each do |max_depth|
+          trans = Thrift::MemoryBufferTransport.new
+          protocol = Thrift::BinaryProtocol.new(trans)
+          writes.each { |method, *arguments| protocol.public_send(method, *arguments) }
+
+          if max_depth == depth
+            expect { protocol.skip(type, max_depth) }.not_to raise_error, name
+            expect(trans.available).to eq(0), name
+          else
+            expect { protocol.skip(type, max_depth) }.to raise_error(Thrift::ProtocolException) { |e|
+              expect(e.type).to eq(Thrift::ProtocolException::DEPTH_LIMIT), name
+            }
+          end
+        end
       end
     end
   end

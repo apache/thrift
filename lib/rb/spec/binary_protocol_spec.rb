@@ -56,6 +56,20 @@ describe "BinaryProtocol" do
       end
     end
 
+    it "should check binary lengths against the signed 32-bit range" do
+      # A real 2 GiB string is too large for a spec, so these strings report their size.
+      sized = lambda do |size|
+        Class.new(String) { define_method(:bytesize) { size } }.new("abc")
+      end
+
+      expect { @prot.write_binary(sized.call(2**31)) }.to raise_error(RangeError)
+      expect { @prot.write_binary(sized.call(1.5)) }.to raise_error(TypeError, "integer argument expected")
+      expect(@trans.available).to eq(0)
+
+      @prot.write_binary(sized.call((2**31) - 1))
+      expect(@trans.read(@trans.available)).to eq([(2**31) - 1].pack("N") + "abc")
+    end
+
     it "should provide a reasonable to_s" do
       expect(@prot.to_s).to eq("binary(memory)")
     end

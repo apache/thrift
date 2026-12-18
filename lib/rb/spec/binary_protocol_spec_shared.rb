@@ -233,6 +233,11 @@ shared_examples_for "a binary protocol" do
       end
       expect(@trans.available).to eq(0)
     end
+
+    [-2**15, (2**15) - 1].each do |field_id|
+      @prot.write_field_begin("foo", Thrift::Types::DOUBLE, field_id)
+      expect(@trans.read(@trans.available)).to eq([Thrift::Types::DOUBLE, field_id].pack("cs>"))
+    end
   end
 
   it "should validate message sequence ids before writing" do
@@ -246,6 +251,29 @@ shared_examples_for "a binary protocol" do
         end
         expect(@trans.available).to eq(0)
       end
+
+      [-2**31, (2**31) - 1].each do |sequence_id|
+        @prot = protocol_class.new(@trans, true, strict_write)
+        @prot.write_message_begin("testMessage", Thrift::MessageTypes::CALL, sequence_id)
+        expect(@trans.read(@trans.available)[-4..]).to eq([sequence_id].pack("l>"))
+      end
+    end
+  end
+
+  it "should validate strict message types before writing" do
+    {nil => TypeError, 1.5 => TypeError, -2**7 - 1 => RangeError, 2**7 => RangeError}.each do |message_type, error_class|
+      expect {
+        @prot.write_message_begin("testMessage", message_type, 17)
+      }.to raise_error(error_class) do |error|
+        expect(error).to be_instance_of(error_class)
+        expect(error.message).to eq("integer argument expected") if error_class == TypeError
+      end
+      expect(@trans.available).to eq(0)
+    end
+
+    [-2**7, (2**7) - 1].each do |message_type|
+      expect { @prot.write_message_begin("testMessage", message_type, 17) }.not_to raise_error
+      @trans.read(@trans.available)
     end
   end
 
@@ -262,6 +290,11 @@ shared_examples_for "a binary protocol" do
           expect(error).to be_instance_of(error_class)
         end
         expect(@trans.available).to eq(0)
+      end
+
+      [0, (2**31) - 1].each do |size|
+        @prot.public_send(method, *arguments, size)
+        expect(@trans.read(@trans.available)[-4..]).to eq([size].pack("N"))
       end
     end
   end
