@@ -88,14 +88,17 @@ describe "HeaderTransport" do
       [message.bytesize].pack("N") + message
     end
 
-    def unframed_message(protocol_class, name = "legacy_unframed")
-      buffer = Thrift::MemoryBufferTransport.new
-      protocol = protocol_class.new(buffer)
+    def write_call(protocol, name)
       protocol.write_message_begin(name, Thrift::MessageTypes::CALL, 1)
       protocol.write_struct_begin("Args")
       protocol.write_field_stop
       protocol.write_struct_end
       protocol.write_message_end
+    end
+
+    def unframed_message(protocol_class, name = "legacy_unframed")
+      buffer = Thrift::MemoryBufferTransport.new
+      write_call(protocol_class.new(buffer), name)
       buffer.read(buffer.available)
     end
 
@@ -152,10 +155,49 @@ describe "HeaderTransport" do
       end
     end
 
+    describe "setters" do
+      it "accepts sequence ids in the signed int32 range only" do
+        [-(2**31), (2**31) - 1].each do |sequence_id|
+          @trans.sequence_id = sequence_id
+          expect(@trans.sequence_id).to eq(sequence_id)
+        end
+
+        [-(2**31) - 1, 2**31].each do |sequence_id|
+          expect { @trans.sequence_id = sequence_id }.to raise_error(RangeError, "sequence_id must be a signed int32")
+        end
+        expect(@trans.sequence_id).to eq((2**31) - 1)
+      end
+
+      it "accepts only the Binary and Compact protocol ids" do
+        @trans.protocol_id = Thrift::HeaderSubprotocolID::BINARY
+        expect(@trans.protocol_id).to eq(Thrift::HeaderSubprotocolID::BINARY)
+
+        expect { @trans.protocol_id = 1 }.to raise_error(ArgumentError, "Unknown protocol ID: 1")
+        expect(@trans.protocol_id).to eq(Thrift::HeaderSubprotocolID::BINARY)
+      end
+
+      it "rejects a max frame size outside 1..MAX_FRAME_SIZE" do
+        @trans.set_max_frame_size(1)
+        expect(@trans.max_frame_size).to eq(1)
+
+        [0, -1, Thrift::HeaderTransport::MAX_FRAME_SIZE + 1].each do |size|
+          expect { @trans.set_max_frame_size(size) }.to raise_error(ArgumentError, /max_frame_size must be > 0/)
+        end
+        expect(@trans.max_frame_size).to eq(1)
+      end
+    end
+
     describe "write and flush" do
       it "should buffer writes" do
         @trans.write("hello")
         @trans.write(" world")
+        expect(@underlying.available).to eq(0)
+      end
+
+      it "should write nothing when flushing an empty buffer" do
+        @trans.set_header("key", "value")
+        @trans.flush
+
         expect(@underlying.available).to eq(0)
       end
 
@@ -304,6 +346,14 @@ describe "HeaderTransport" do
         expect { @trans.flush }.to raise_error(Thrift::TransportException, "Frame size 19 exceeds maximum 4")
       end
 
+      it "should reject received frames larger than max frame size" do
+        payload = binary_message + ("x" * 17)
+        read_trans = Thrift::HeaderTransport.new(Thrift::MemoryBufferTransport.new(framed(payload)))
+        read_trans.set_max_frame_size(20)
+
+        expect { read_trans.read(1) }.to raise_error(Thrift::TransportException, "Frame size 21 exceeds maximum 20")
+      end
+
       {
         "binary" => Thrift::BinaryProtocol,
         "compact" => Thrift::CompactProtocol,
@@ -430,6 +480,46 @@ describe "HeaderTransport" do
       end
     end
 
+    describe "replies to legacy clients" do
+      def serve_request(protocol_class, is_framed)
+        request = unframed_message(protocol_class, "request")
+        wire = Thrift::MemoryBufferTransport.new(is_framed ? framed(request) : request)
+        server = Thrift::HeaderProtocol.new(wire)
+        expect(read_unframed_message(server)).to eq("request")
+        [wire, server]
+      end
+
+      {
+        "framed binary" => [Thrift::BinaryProtocol, true],
+        "unframed binary" => [Thrift::BinaryProtocol, false],
+        "framed compact" => [Thrift::CompactProtocol, true],
+        "unframed compact" => [Thrift::CompactProtocol, false],
+      }.each do |client_name, (protocol_class, is_framed)|
+        it "answers a #{client_name} client in its own format" do
+          wire, server = serve_request(protocol_class, is_framed)
+
+          write_call(server, "reply")
+          server.trans.flush
+
+          reply = unframed_message(protocol_class, "reply")
+          expect(wire.read(wire.available)).to eq(is_framed ? framed(reply) : reply)
+        end
+
+        it "refuses a #{client_name} reply larger than max frame size" do
+          wire, server = serve_request(protocol_class, is_framed)
+          reply_size = unframed_message(protocol_class, "reply").bytesize
+          server.trans.set_max_frame_size(reply_size - 1)
+
+          write_call(server, "reply")
+          expect { server.trans.flush }.to raise_error(
+            Thrift::TransportException,
+            "Frame size #{reply_size} exceeds maximum #{reply_size - 1}",
+          )
+          expect(wire.available).to eq(0)
+        end
+      end
+    end
+
     describe "decompressed size limits" do
       it "should accept a valid max_decompressed_size" do
         expect { @trans.set_max_decompressed_size(1024) }.not_to raise_error
@@ -442,18 +532,23 @@ describe "HeaderTransport" do
         expect { @trans.set_max_decompressed_size(Thrift::HeaderTransport::MAX_FRAME_SIZE + 1) }.to raise_error(ArgumentError)
       end
 
-      it "should decompress ZLIB payload within the limit" do
+      it "should decompress ZLIB payload up to the limit" do
         write_buf = Thrift::MemoryBufferTransport.new
         writer = Thrift::HeaderTransport.new(write_buf)
         writer.add_transform(Thrift::HeaderTransformID::ZLIB)
         writer.write("A" * 1_000)
         writer.flush
-
         written_data = write_buf.read(write_buf.available)
-        read_trans = Thrift::HeaderTransport.new(Thrift::MemoryBufferTransport.new(written_data))
-        read_trans.set_max_decompressed_size(2_000)
 
+        read_trans = Thrift::HeaderTransport.new(Thrift::MemoryBufferTransport.new(written_data))
+        read_trans.set_max_decompressed_size(1_000)
         expect(read_trans.read(1_000)).to eq("A" * 1_000)
+
+        read_trans = Thrift::HeaderTransport.new(Thrift::MemoryBufferTransport.new(written_data))
+        read_trans.set_max_decompressed_size(999)
+        expect { read_trans.read(1) }.to raise_error(Thrift::TransportException) do |e|
+          expect(e.type).to eq(Thrift::TransportException::SIZE_LIMIT)
+        end
       end
 
       {
@@ -612,6 +707,33 @@ describe "HeaderTransport" do
         expect(result).to eq(message)
       end
 
+      {
+        "unframed binary" => [:binary_message, false, Thrift::HeaderSubprotocolID::COMPACT, Thrift::HeaderSubprotocolID::BINARY],
+        "unframed compact" => [:compact_message, false, Thrift::HeaderSubprotocolID::BINARY, Thrift::HeaderSubprotocolID::COMPACT],
+        "framed binary" => [:binary_message, true, Thrift::HeaderSubprotocolID::COMPACT, Thrift::HeaderSubprotocolID::BINARY],
+        "framed compact" => [:compact_message, true, Thrift::HeaderSubprotocolID::BINARY, Thrift::HeaderSubprotocolID::COMPACT],
+      }.each do |legacy_name, (legacy_message, is_framed, default_protocol, detected_protocol)|
+        it "switches the protocol id to the one a #{legacy_name} client uses" do
+          message = public_send(legacy_message)
+          bytes = is_framed ? framed(message) : message
+          read_trans = Thrift::HeaderTransport.new(Thrift::MemoryBufferTransport.new(bytes), nil, default_protocol)
+
+          expect(read_trans.read(4)).to eq(message)
+          expect(read_trans.protocol_id).to eq(detected_protocol)
+        end
+      end
+
+      it "requires both the compact protocol id and version to detect framed compact" do
+        ["\x82\x02\x00\x00".b, "\x00\x01\x00\x00".b].each do |signature|
+          read_trans = Thrift::HeaderTransport.new(Thrift::MemoryBufferTransport.new(framed(signature)))
+
+          expect { read_trans.read(4) }.to raise_error(
+            Thrift::TransportException,
+            "Could not detect client transport type",
+          )
+        end
+      end
+
       it "should read headers from Header frame" do
         # Write with headers
         @trans.set_header("request-id", "12345")
@@ -686,16 +808,18 @@ describe "HeaderTransport" do
       end
 
       it "should decode signed sequence ids from Header frames" do
-        @trans.sequence_id = -2147483648
-        @trans.write("payload")
-        @trans.flush
+        [-2147483648, 2147483647].each do |sequence_id|
+          @trans.sequence_id = sequence_id
+          @trans.write("payload")
+          @trans.flush
 
-        written_data = @underlying.read(@underlying.available)
-        read_transport = Thrift::MemoryBufferTransport.new(written_data)
-        read_trans = Thrift::HeaderTransport.new(read_transport)
+          written_data = @underlying.read(@underlying.available)
+          read_transport = Thrift::MemoryBufferTransport.new(written_data)
+          read_trans = Thrift::HeaderTransport.new(read_transport)
 
-        expect(read_trans.read(7)).to eq("payload")
-        expect(read_trans.sequence_id).to eq(-2147483648)
+          expect(read_trans.read(7)).to eq("payload")
+          expect(read_trans.sequence_id).to eq(sequence_id)
+        end
       end
 
       it "should decompress ZLIB payload" do
@@ -783,6 +907,36 @@ describe "HeaderTransport" do
         read_trans = Thrift::HeaderTransport.new(read_transport)
 
         expect { read_trans.read(1) }.to raise_error(Thrift::TransportException, /frame is too small/)
+      end
+
+      it "should reject headers that extend past the frame" do
+        frame = build_header_frame("", Thrift::Bytes.empty_byte_buffer, header_words: 2)
+        read_trans = Thrift::HeaderTransport.new(Thrift::MemoryBufferTransport.new(frame))
+
+        expect { read_trans.read(1) }.to raise_error(Thrift::TransportException, "Header size exceeds frame size") do |error|
+          expect(error.type).to eq(Thrift::TransportException::UNKNOWN)
+        end
+      end
+
+      it "should reject unknown transform ids" do
+        header_data = varint32(Thrift::HeaderSubprotocolID::BINARY) + varint32(1) + varint32(2)
+        read_trans = Thrift::HeaderTransport.new(Thrift::MemoryBufferTransport.new(build_header_frame(header_data, "x")))
+
+        expect { read_trans.read(1) }.to raise_error(Thrift::TransportException, "Unknown transform: 2")
+      end
+
+      it "should skip the rest of the headers after an unknown info type" do
+        header_data = +""
+        header_data << varint32(Thrift::HeaderSubprotocolID::BINARY)
+        header_data << varint32(0)
+        header_data << varint32(2)
+        # Read as KEY_VALUE, these bytes would be the header "k" => "v".
+        header_data << varint32(Thrift::HeaderInfoType::KEY_VALUE)
+        header_data << varint32(1) << varint32(1) << "k" << varint32(1) << "v"
+        read_trans = Thrift::HeaderTransport.new(Thrift::MemoryBufferTransport.new(build_header_frame(header_data, "x")))
+
+        expect(read_trans.read(1)).to eq("x")
+        expect(read_trans.get_headers).to eq({})
       end
 
       it "should reject varints that cross header boundary" do
@@ -874,6 +1028,16 @@ describe "HeaderTransport" do
         expect(headers["header3"]).to eq("value3")
       end
 
+      it "should handle empty header values" do
+        @trans.set_header("empty", "")
+        @trans.write("data")
+        @trans.flush
+
+        read_trans = Thrift::HeaderTransport.new(Thrift::MemoryBufferTransport.new(@underlying.read(@underlying.available)))
+        expect(read_trans.read(4)).to eq("data")
+        expect(read_trans.get_headers).to eq("empty" => "")
+      end
+
       it "should handle ZLIB compression round-trip" do
         @trans.add_transform(Thrift::HeaderTransformID::ZLIB)
         @trans.set_header("compressed", "true")
@@ -903,7 +1067,16 @@ describe "HeaderTransport" do
         read_transport = Thrift::MemoryBufferTransport.new(frame)
         read_trans = Thrift::HeaderTransport.new(read_transport, allowed)
 
-        expect { read_trans.read(4) }.to raise_error(Thrift::TransportException)
+        expect { read_trans.read(4) }.to raise_error(Thrift::TransportException, "Client type 1 not allowed by server")
+      end
+
+      it "should reject Header clients when they are not allowed" do
+        read_trans = Thrift::HeaderTransport.new(
+          Thrift::MemoryBufferTransport.new(header_frame("payload")),
+          [Thrift::HeaderClientType::FRAMED_BINARY],
+        )
+
+        expect { read_trans.read(7) }.to raise_error(Thrift::TransportException, "Client type 0 not allowed by server")
       end
     end
   end
@@ -923,11 +1096,12 @@ describe "HeaderTransport" do
     it "should pass allowed_client_types to transport" do
       allowed = [Thrift::HeaderClientType::HEADERS]
       factory = Thrift::HeaderTransportFactory.new(allowed)
+      message = [Thrift::BinaryProtocol::VERSION_1 | Thrift::MessageTypes::CALL].pack("N")
 
-      mock_transport = Thrift::MemoryBufferTransport.new
-      result = factory.get_transport(mock_transport)
+      result = factory.get_transport(Thrift::MemoryBufferTransport.new([message.bytesize].pack("N") + message))
 
       expect(result).to be_a(Thrift::HeaderTransport)
+      expect { result.read(4) }.to raise_error(Thrift::TransportException, "Client type 1 not allowed by server")
     end
   end
 

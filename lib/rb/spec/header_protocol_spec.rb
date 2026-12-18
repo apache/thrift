@@ -300,6 +300,43 @@ describe "HeaderProtocol" do
         end
       end
 
+      it "answers in the default protocol after a client switched to another one" do
+        compact_call = lambda do |name, seqid|
+          buffer = Thrift::MemoryBufferTransport.new
+          writer = Thrift::HeaderProtocol.new(buffer, nil, Thrift::HeaderSubprotocolID::COMPACT)
+          writer.write_message_begin(name, Thrift::MessageTypes::CALL, seqid)
+          writer.write_struct_begin("Args")
+          writer.write_field_stop
+          writer.write_struct_end
+          writer.write_message_end
+          writer.trans.flush
+          buffer.read(buffer.available)
+        end
+        unknown_protocol = build_header_frame(varint32(0x10) + varint32(0), sequence_id: 77)
+        input = StringIO.new(compact_call.call("first", 1) + unknown_protocol + compact_call.call("third", 3))
+        output = StringIO.new(+"")
+        protocol = Thrift::HeaderProtocol.new(
+          Thrift::IOStreamTransport.new(input, output),
+          nil,
+          Thrift::HeaderSubprotocolID::BINARY,
+        )
+
+        expect(protocol.read_message_begin).to eq(["first", Thrift::MessageTypes::CALL, 1])
+        protocol.skip(Thrift::Types::STRUCT)
+        protocol.read_message_end
+        expect { protocol.read_message_begin }.to raise_error(Thrift::ProtocolException, "Unknown protocol ID: 16")
+
+        response = output.string.b
+        expect(response.getbyte(14)).to eq(Thrift::HeaderSubprotocolID::BINARY)
+        read_protocol = Thrift::HeaderProtocol.new(Thrift::MemoryBufferTransport.new(response))
+        expect(read_protocol.read_message_begin).to eq(["", Thrift::MessageTypes::EXCEPTION, 77])
+        application_exception = Thrift::ApplicationException.new
+        application_exception.read(read_protocol)
+        expect(application_exception.type).to eq(Thrift::ApplicationException::INVALID_PROTOCOL)
+
+        expect(protocol.read_message_begin).to eq(["third", Thrift::MessageTypes::CALL, 3])
+      end
+
       it "does not recursively write a response for a malformed Header" do
         header_data = [0x80, 0x80, 0x80, 0x80].pack("C*")
         frame = build_header_frame(header_data, sequence_id: 77)
@@ -368,6 +405,38 @@ describe "HeaderProtocol" do
         expect(field_type).to eq(Thrift::Types::STOP)
         protocol.read_struct_end
         protocol.read_message_end
+      end
+    end
+
+    describe "struct round trip" do
+      [Thrift::HeaderSubprotocolID::BINARY, Thrift::HeaderSubprotocolID::COMPACT].each do |protocol_id|
+        it "round-trips binary, uuid and container fields with subprotocol #{protocol_id}" do
+          # Every value differs from the field defaults, so a skipped field cannot pass.
+          original = SpecNamespace::NestedDefaults.new(
+            nested_list: [[1, 2], [3]],
+            nested_map: {"a" => ["b", "c"]},
+            nested_set: Set[[4], [5, 6]],
+            child: SpecNamespace::Hello.new(greeting: "other"),
+            text: "changed",
+            scalar: -8,
+            data: "\x00\xffraw".b,
+            token: "ffeeddcc-bbaa-9988-7766-554433221100",
+          )
+          protocol = Thrift::HeaderProtocol.new(@buffer, nil, protocol_id)
+          protocol.write_message_begin("echo", Thrift::MessageTypes::CALL, 1)
+          original.write(protocol)
+          protocol.write_message_end
+          protocol.trans.flush
+
+          read_protocol = Thrift::HeaderProtocol.new(@buffer)
+          expect(read_protocol.read_message_begin).to eq(["echo", Thrift::MessageTypes::CALL, 1])
+          expect(read_protocol.trans.protocol_id).to eq(protocol_id)
+          result = SpecNamespace::NestedDefaults.new
+          result.read(read_protocol)
+          read_protocol.read_message_end
+
+          expect(result).to eq(original)
+        end
       end
     end
 
@@ -505,6 +574,14 @@ describe "HeaderProtocol" do
       buffer = Thrift::MemoryBufferTransport.new
       protocol = factory.get_protocol(buffer)
       expect(protocol.to_s).to match(/compact/)
+    end
+
+    it "should pass allowed client types to protocol" do
+      factory = Thrift::HeaderProtocolFactory.new([Thrift::HeaderClientType::HEADERS])
+      message = [Thrift::BinaryProtocol::VERSION_1 | Thrift::MessageTypes::CALL].pack("N")
+      protocol = factory.get_protocol(Thrift::MemoryBufferTransport.new([message.bytesize].pack("N") + message))
+
+      expect { protocol.read_message_begin }.to raise_error(Thrift::TransportException, "Client type 1 not allowed by server")
     end
   end
 end
