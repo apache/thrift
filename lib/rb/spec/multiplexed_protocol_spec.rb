@@ -32,4 +32,17 @@ describe Thrift::MultiplexedProtocol do
     name, type, seqid = Thrift::BinaryProtocol.new(transport).read_message_begin
     expect([name, type, seqid]).to eq(["Calculator:add", Thrift::MessageTypes::CALL, 7])
   end
+
+  {
+    Thrift::MessageTypes::ONEWAY => "Calculator:add",
+    Thrift::MessageTypes::REPLY => "add",
+    Thrift::MessageTypes::EXCEPTION => "add",
+  }.each do |type, written_name|
+    it "writes the name of a message of type #{type} as #{written_name}" do
+      transport = Thrift::MemoryBufferTransport.new
+      Thrift::MultiplexedProtocol.new(Thrift::BinaryProtocol.new(transport), "Calculator").write_message_begin("add", type, 8)
+
+      expect(Thrift::BinaryProtocol.new(transport).read_message_begin).to eq([written_name, type, 8])
+    end
+  end
 end

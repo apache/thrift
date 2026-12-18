@@ -96,6 +96,42 @@ describe "Processor" do
       end
     end
 
+    [Thrift::BinaryProtocol, Thrift::JsonProtocol].each do |protocol_class|
+      it "reads past a rejected message so the next call over #{protocol_class} is answered" do
+        handler = double("Handler")
+        expect(handler).not_to receive(:sleep)
+        expect(handler).to receive(:greeting).with(true).and_return(SpecNamespace::Hello.new(greeting: "hi"))
+        processor = SpecNamespace::NonblockingService::Processor.new(handler)
+        input_transport = Thrift::MemoryBufferTransport.new
+        request = protocol_class.new(input_transport)
+        request.write_message_begin("sleep", Thrift::MessageTypes::REPLY, 31)
+        SpecNamespace::NonblockingService::Sleep_args.new(seconds: 3.0).write(request)
+        request.write_message_end
+        request.write_message_begin("greeting", Thrift::MessageTypes::CALL, 32)
+        SpecNamespace::NonblockingService::Greeting_args.new(english: true).write(request)
+        request.write_message_end
+        input = protocol_class.new(input_transport)
+        output_transport = Thrift::MemoryBufferTransport.new
+        output = protocol_class.new(output_transport)
+        response = protocol_class.new(output_transport)
+
+        expect(processor.process(input, output)).to be false
+        expect(response.read_message_begin).to eq(["sleep", Thrift::MessageTypes::EXCEPTION, 31])
+        exception = Thrift::ApplicationException.new
+        exception.read(response)
+        response.read_message_end
+        expect(exception.type).to eq(Thrift::ApplicationException::INVALID_MESSAGE_TYPE)
+
+        expect(processor.process(input, output)).to be true
+        expect(response.read_message_begin).to eq(["greeting", Thrift::MessageTypes::REPLY, 32])
+        result = SpecNamespace::NonblockingService::Greeting_result.new
+        result.read(response)
+        response.read_message_end
+        expect(result.success).to eq(SpecNamespace::Hello.new(greeting: "hi"))
+        expect(input_transport.available).to eq(0)
+      end
+    end
+
     [Thrift::MessageTypes::CALL, Thrift::MessageTypes::ONEWAY].each do |message_type|
       it "dispatches valid message type #{message_type}" do
         input = input_protocol("work", message_type, 12)
@@ -286,6 +322,20 @@ describe "Processor" do
       exception = Thrift::ApplicationException.new
       exception.read(response)
       expect(exception.type).to eq Thrift::ApplicationException::INTERNAL_ERROR
+    end
+
+    it "reports a failed ONEWAY request to the error block, writes nothing and returns true" do
+      error = RuntimeError.new("handler failed")
+      handler = double("Handler")
+      expect(handler).to receive(:shutdown).and_raise(error)
+      processor = SpecNamespace::NonblockingService::Processor.new(handler)
+      input = input_protocol("shutdown", Thrift::MessageTypes::ONEWAY, 25, SpecNamespace::NonblockingService::Shutdown_args.new)
+      output_transport, output = output_protocol
+      errors = []
+
+      expect(processor.process(input, output) { |e, kind| errors << [e, kind] }).to be true
+      expect(errors).to eq([[error, :unexpected]])
+      expect(output_transport.available).to eq(0)
     end
 
     it "retains non-Rack fallback behavior after a response writer failure" do
