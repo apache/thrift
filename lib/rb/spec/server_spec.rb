@@ -1167,6 +1167,8 @@ describe "Server" do
 
           # IO#close releases the descriptor only once the threads blocked in
           # accept on it have left, so connecting can still succeed briefly.
+          # A connect that lands while the listener closes is reset instead
+          # of refused.
           expect do
             Timeout.timeout(2) do
               loop do
@@ -1174,7 +1176,7 @@ describe "Server" do
                 sleep 0.01
               end
             end
-          end.to raise_error(Errno::ECONNREFUSED)
+          end.to raise_error(SystemCallError) { |e| expect([Errno::ECONNREFUSED, Errno::ECONNRESET]).to include(e.class) }
           # serve waits for the running call
           expect(server_thread.join(0.2)).to be_nil
           @release << :reply
