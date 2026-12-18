@@ -355,56 +355,117 @@ describe "Server" do
       server_thread&.join
     end
 
-    # Reads the first call it is handed and raises a ScriptError, outside
-    # StandardError, for it; hands every later call to the wrapped processor.
-    class NotImplementedOnceProcessor
-      def initialize(inner)
+    # An application error that inherits from Exception, which no rescue of
+    # the processor names.
+    class HandlerFailure < Exception; end
+
+    # Reads the first call it is handed and raises the given error for it;
+    # hands every later call to the wrapped processor.
+    class FailOnceProcessor
+      def initialize(inner, error)
         @inner = inner
-        @raised = false
+        @error = error
       end
 
       def process(iprot, oprot)
-        unless @raised
-          @raised = true
+        if @error
+          error = @error
+          @error = nil
           iprot.read_message_begin
           iprot.skip(Thrift::Types::STRUCT)
           iprot.read_message_end
-          raise NotImplementedError, "processor not implemented"
+          raise error
         end
         @inner.process(iprot, oprot)
       end
     end
 
-    it "closes a connection whose processor raises outside StandardError and continues accepting clients" do
+    def serve_simple_server(error)
       ready = Queue.new
       errors = Queue.new
       server_transport = EphemeralServerSocket.new(ready)
       handler = StopAfterVoidHandler.new
       protocol_factory = Thrift::BinaryProtocolFactory.new
-      processor = NotImplementedOnceProcessor.new(Thrift::Test::Srv::Processor.new(handler))
-      server = Thrift::SimpleServer.new(processor, server_transport, nil, protocol_factory)
+      processor = FailOnceProcessor.new(Thrift::Test::Srv::Processor.new(handler), error)
+      server = Thrift::SimpleServer.new(processor, server_transport, nil, protocol_factory, logger: Logger.new(IO::NULL))
       server_thread = Thread.new do
         catch(:stop) { server.serve }
-      rescue StandardError, ScriptError, SystemStackError => error
-        errors << error
+      rescue Exception => e # rubocop:disable Lint/RescueException
+        errors << e
       end
       server_thread.report_on_exception = false
-
       port = Timeout.timeout(2) { ready.pop }
-      failing_transport = Thrift::Socket.new("127.0.0.1", port)
-      failing_transport.open
-      Thrift::Test::Srv::Client.new(protocol_factory.get_protocol(failing_transport)).send_voidMethod
+      yield port, protocol_factory, server_thread, errors, handler, server_transport
+    ensure
+      server_transport&.close
+      server_thread&.kill
+      server_thread&.join
+    end
 
-      valid_transport = Thrift::Socket.new("127.0.0.1", port)
-      valid_transport.open
-      Thrift::Test::Srv::Client.new(protocol_factory.get_protocol(valid_transport)).send_voidMethod
+    [NotImplementedError.new("processor not implemented"), HandlerFailure.new("handler failed")].each do |error|
+      it "closes a connection whose processor raises #{error.class} and continues accepting clients" do
+        serve_simple_server(error) do |port, protocol_factory, server_thread, errors, handler|
+          failing_transport = Thrift::Socket.new("127.0.0.1", port)
+          failing_transport.open
+          Thrift::Test::Srv::Client.new(protocol_factory.get_protocol(failing_transport)).send_voidMethod
+
+          valid_transport = Thrift::Socket.new("127.0.0.1", port)
+          valid_transport.open
+          Thrift::Test::Srv::Client.new(protocol_factory.get_protocol(valid_transport)).send_voidMethod
+
+          expect(server_thread.join(2)).to eq(server_thread)
+          expect(errors).to be_empty
+          expect(handler.calls).to eq(1)
+        ensure
+          failing_transport&.close
+          valid_transport&.close
+        end
+      end
+    end
+
+    # serve runs in the caller's thread, which gets Interrupt on Ctrl-C.
+    [SystemExit.new(1), Interrupt.new].each do |error|
+      it "ends serve when its processor raises #{error.class}" do
+        serve_simple_server(error) do |port, protocol_factory, server_thread, errors, _handler, server_transport|
+          failing_transport = Thrift::Socket.new("127.0.0.1", port)
+          failing_transport.open
+          Thrift::Test::Srv::Client.new(protocol_factory.get_protocol(failing_transport)).send_voidMethod
+
+          expect(server_thread.join(2)).to eq(server_thread)
+          expect(errors.pop).to equal(error)
+          expect(server_transport).to be_closed
+        ensure
+          failing_transport&.close
+        end
+      end
+    end
+
+    it "ends serve when a Timeout around it expires while it reads a request" do
+      ready = Queue.new
+      reads = Queue.new
+      errors = Queue.new
+      server_transport = EphemeralServerSocket.new(ready)
+      processor = Thrift::Test::Srv::Processor.new(StopAfterVoidHandler.new)
+      server = Thrift::SimpleServer.new(processor, server_transport, nil, nil, logger: Logger.new(IO::NULL))
+      allow(server).to receive(:track_read).and_wrap_original do |track, client, reading|
+        track.call(client, reading).tap { reads << true if reading }
+      end
+      server_thread = Thread.new do
+        Timeout.timeout(1) { server.serve }
+      rescue Exception => e # rubocop:disable Lint/RescueException
+        errors << e
+      end
+      server_thread.report_on_exception = false
+      port = Timeout.timeout(2) { ready.pop }
+      client = Thrift::Socket.new("127.0.0.1", port)
+      client.open
+      # The timeout expires while serve waits for this client's request.
+      Timeout.timeout(1) { reads.pop }
 
       expect(server_thread.join(2)).to eq(server_thread)
-      expect(errors).to be_empty
-      expect(handler.calls).to eq(1)
+      expect(errors.pop).to be_a(Timeout::Error)
     ensure
-      failing_transport&.close
-      valid_transport&.close
+      client&.close
       server_transport&.close
       server_thread&.kill
       server_thread&.join
