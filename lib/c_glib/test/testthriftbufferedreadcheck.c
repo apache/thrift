@@ -110,7 +110,7 @@ test_read_and_write(void)
   ThriftServerSocket *server = NULL;
   ThriftConfiguration *server_configuration = NULL;
   guint port = 0;
-  guchar buf[3] = TEST_DATA; /* a buffer */
+  guchar buf[4] = TEST_DATA; /* a buffer */
 
   server_configuration = g_object_new (THRIFT_TYPE_CONFIGURATION,
                                        "max_message_size", MAX_MESSAGE_SIZE,
@@ -184,7 +184,7 @@ thrift_server (ThriftServerSocket *tsocket)
   int bytes = 0;
   ThriftServerTransport *transport = NULL;
   ThriftTransport *client = NULL;
-  guchar buf[3]; /* a buffer */
+  guchar buf[4]; /* a buffer */
   guchar match[3] = TEST_DATA;
 
 
