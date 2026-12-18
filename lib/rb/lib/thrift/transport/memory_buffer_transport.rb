@@ -60,7 +60,8 @@ module Thrift
     def read(len)
       raise TransportException.new(TransportException::NEGATIVE_SIZE, "Negative size") unless len >= 0
 
-      data = @buf.slice(@index, len)
+      rest = @buf.bytesize - @index
+      data = @buf.slice(@index, len < rest ? len : rest)
       @index += len
       @index = @buf.size if @index > @buf.size
       compact_buffer if @index >= @compact_at
