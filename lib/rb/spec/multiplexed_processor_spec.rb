@@ -256,14 +256,25 @@ describe Thrift::MultiplexedProcessor do
       expect(errors).to eq([[Thrift::Exception, :malformed_request]])
     end
 
-    it "raises and writes nothing when the arguments of the call cannot be read" do
-      Thrift::BinaryProtocol.new(@input).write_message_begin("Missing:Janky", Thrift::MessageTypes::CALL, 7)
-      iprot = Thrift::BinaryProtocol.new(Thrift::IOStreamTransport.new(StringIO.new(@input.read(@input.available)), StringIO.new))
-      errors = []
+    {
+      "a stream" => ->(bytes) { Thrift::IOStreamTransport.new(StringIO.new(bytes), StringIO.new) },
+      "a memory buffer" => ->(bytes) { Thrift::MemoryBufferTransport.new(bytes) },
+    }.each do |source, transport|
+      [
+        ["an unknown service", "Missing:Janky", Thrift::MessageTypes::CALL],
+        ["a name without a service", "Janky", Thrift::MessageTypes::CALL],
+        ["a message type other than CALL or ONEWAY", "Srv:Janky", Thrift::MessageTypes::REPLY],
+      ].each do |description, name, type|
+        it "reports once, raises and writes nothing when the arguments of #{description} in #{source} cannot be read" do
+          Thrift::BinaryProtocol.new(@input).write_message_begin(name, type, 7)
+          iprot = Thrift::BinaryProtocol.new(transport.call(@input.read(@input.available)))
+          errors = []
 
-      expect { @processor.process(iprot, @oprot) { |error, kind| errors << kind } }.to raise_error(Thrift::TransportException)
-      expect(errors).to eq([:malformed_request])
-      expect(@output.available).to eq(0)
+          expect { @processor.process(iprot, @oprot) { |error, kind| errors << kind } }.to raise_error(Thrift::TransportException)
+          expect(errors).to eq([:malformed_request])
+          expect(@output.available).to eq(0)
+        end
+      end
     end
   end
 

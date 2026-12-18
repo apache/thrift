@@ -34,7 +34,7 @@ describe "JSON input byte ownership" do
     def read(size)
       @requested << size
       @parts.shift while @parts.first == ""
-      raise EOFError, "fragmented input exhausted" if @parts.empty?
+      raise Thrift::TransportException.new(Thrift::TransportException::END_OF_FILE, "fragmented input exhausted") if @parts.empty?
 
       @parts.first.slice!(0, size)
     end
@@ -183,7 +183,7 @@ describe "JSON input byte ownership" do
   it "preserves truncated input errors in plain and Unicode strings" do
     ['"abc', '"abc\\'].each do |wire|
       protocol = Thrift::JsonProtocol.new(Thrift::MemoryBufferTransport.new(wire))
-      expect { protocol.read_string }.to raise_error(EOFError, /Not enough bytes remain/)
+      expect { protocol.read_string }.to raise_error(Thrift::TransportException, /Not enough bytes remain/)
     end
     ['"\\u123', '"\\uD83D\\uDE0'].each do |wire|
       protocol = Thrift::JsonProtocol.new(Thrift::MemoryBufferTransport.new(wire))

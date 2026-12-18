@@ -239,7 +239,7 @@ describe "Struct" do
           old_list = target.nested_list
           old_list.first << 99
 
-          expect { target.read(protocol_class.new(buffer)) }.to raise_error(EOFError)
+          expect { target.read(protocol_class.new(buffer)) }.to raise_error(Thrift::TransportException)
 
           expect(target.text).to eq("received")
           expect(target.scalar).to eq(7)

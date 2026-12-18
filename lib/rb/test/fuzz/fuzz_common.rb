@@ -30,7 +30,8 @@ require "ruzzy"
 # Ruzzy.enable_branch_coverage_hooks
 
 def ignorable_fuzz_exception?(error)
-  error.is_a?(Thrift::ProtocolException) || error.is_a?(EOFError)
+  error.is_a?(Thrift::ProtocolException) ||
+    (error.is_a?(Thrift::TransportException) && error.type == Thrift::TransportException::END_OF_FILE)
 end
 
 def read_fuzz_test(protocol, read_message_begin)

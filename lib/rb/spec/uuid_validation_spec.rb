@@ -206,39 +206,39 @@ describe "UUID Validation" do
     fixed_width_protocols.each do |protocol_name, protocol_class|
       describe protocol_name do
         [10, 15].each do |available_bytes|
-          it "raises EOFError when only #{available_bytes} of 16 UUID bytes are available" do
+          it "raises END_OF_FILE when only #{available_bytes} of 16 UUID bytes are available" do
             trans = Thrift::MemoryBufferTransport.new("\x00" * available_bytes)
             prot = protocol_class.new(trans)
 
-            expect { prot.read_uuid }.to raise_error(EOFError)
+            expect { prot.read_uuid }.to raise_error(Thrift::TransportException)
           end
         end
 
-        it "raises EOFError when no UUID bytes are available" do
+        it "raises END_OF_FILE when no UUID bytes are available" do
           trans = Thrift::MemoryBufferTransport.new
           prot = protocol_class.new(trans)
 
-          expect { prot.read_uuid }.to raise_error(EOFError)
+          expect { prot.read_uuid }.to raise_error(Thrift::TransportException)
         end
       end
     end
   end
 
   describe Thrift::JsonProtocol do
-    it "raises EOFError when the JSON string is missing its closing quote" do
+    it "raises END_OF_FILE when the JSON string is missing its closing quote" do
       uuid = "00000000-0000-0000-0000-000000000000"
       json_without_closing_quote = '"' + uuid
       trans = Thrift::MemoryBufferTransport.new(json_without_closing_quote)
       prot = described_class.new(trans)
 
-      expect { prot.read_uuid }.to raise_error(EOFError)
+      expect { prot.read_uuid }.to raise_error(Thrift::TransportException)
     end
 
-    it "raises EOFError when no JSON UUID data is available" do
+    it "raises END_OF_FILE when no JSON UUID data is available" do
       trans = Thrift::MemoryBufferTransport.new
       prot = described_class.new(trans)
 
-      expect { prot.read_uuid }.to raise_error(EOFError)
+      expect { prot.read_uuid }.to raise_error(Thrift::TransportException)
     end
 
     context "with a complete malformed UUID string" do

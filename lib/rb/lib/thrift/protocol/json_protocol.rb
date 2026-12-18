@@ -556,7 +556,9 @@ module Thrift
       else
         [code_unit].pack("U")
       end
-    rescue EOFError
+    rescue TransportException => e
+      raise unless e.type == TransportException::END_OF_FILE
+
       invalid_unicode!("Incomplete Unicode escape")
     end
 
@@ -896,7 +898,9 @@ module Thrift
       4.times { hex << @reader.read }
       invalid_unicode!("Invalid Unicode escape") unless hex.match?(/\A[0-9a-fA-F]{4}\z/)
       hex.to_i(16)
-    rescue EOFError
+    rescue TransportException => e
+      raise unless e.type == TransportException::END_OF_FILE
+
       invalid_unicode!("Incomplete Unicode escape")
     end
 

@@ -65,7 +65,7 @@ module Thrift
       @index = @buf.size if @index > @buf.size
       compact_buffer if @index >= @compact_at
       if data.size < len
-        raise EOFError, "Not enough bytes remain in buffer"
+        raise TransportException.new(TransportException::END_OF_FILE, "Not enough bytes remain in buffer")
       end
       data
     end
@@ -77,7 +77,7 @@ module Thrift
     end
 
     def read_byte
-      raise EOFError.new("Not enough bytes remain in buffer") if @index >= @buf.size
+      raise TransportException.new(TransportException::END_OF_FILE, "Not enough bytes remain in buffer") if @index >= @buf.size
       val = Bytes.get_string_byte(@buf, @index)
       @index += 1
       compact_buffer if @index >= @compact_at
@@ -87,7 +87,7 @@ module Thrift
     def read_into_buffer(buffer, size)
       i = 0
       while i < size
-        raise EOFError.new("Not enough bytes remain in buffer") if @index >= @buf.size
+        raise TransportException.new(TransportException::END_OF_FILE, "Not enough bytes remain in buffer") if @index >= @buf.size
 
         # The read buffer has some data now, so copy bytes over to the output buffer.
         byte = Bytes.get_string_byte(@buf, @index)

@@ -30,6 +30,7 @@ ID slice_method_id;
 int GARBAGE_BUFFER_SIZE;
 static VALUE transport_exception_class;
 static VALUE transport_negative_size;
+static VALUE transport_end_of_file;
 static ID new_method_id;
 
 #define GET_BUF(self) rb_ivar_get(self, buf_ivar_id)
@@ -84,7 +85,7 @@ VALUE rb_thrift_memory_buffer_read(VALUE self, VALUE length_value) {
   compact_buffer(self, buf, index);
 
   if (RSTRING_LEN(data) < length) {
-    rb_raise(rb_eEOFError, "Not enough bytes remain in memory buffer");
+    rb_exc_raise(rb_funcall(transport_exception_class, new_method_id, 2, transport_end_of_file, rb_str_new2("Not enough bytes remain in memory buffer")));
   }
 
   return data;
@@ -102,7 +103,7 @@ VALUE rb_thrift_memory_buffer_read_all(VALUE self, VALUE length_value) {
   VALUE buf = GET_BUF(self);
 
   if (RB_UNLIKELY(length > RSTRING_LEN(buf) - index)) {
-    rb_raise(rb_eEOFError, "Not enough bytes remain in memory buffer");
+    rb_exc_raise(rb_funcall(transport_exception_class, new_method_id, 2, transport_end_of_file, rb_str_new2("Not enough bytes remain in memory buffer")));
   }
 
   VALUE data = rb_str_subseq(buf, index, (long)length);
@@ -119,7 +120,7 @@ VALUE rb_thrift_memory_buffer_read_byte(VALUE self) {
 
   VALUE buf = GET_BUF(self);
   if (index >= RSTRING_LEN(buf)) {
-    rb_raise(rb_eEOFError, "Not enough bytes remain in memory buffer");
+    rb_exc_raise(rb_funcall(transport_exception_class, new_method_id, 2, transport_end_of_file, rb_str_new2("Not enough bytes remain in memory buffer")));
   }
   unsigned char byte = (unsigned char)RSTRING_PTR(buf)[index++];
 
@@ -138,7 +139,7 @@ VALUE rb_thrift_memory_buffer_read_into_buffer(VALUE self, VALUE buffer_value, V
   if (size > 0) {
     if (index >= RSTRING_LEN(buf)) {
       compact_buffer(self, buf, index);
-      rb_raise(rb_eEOFError, "Not enough bytes remain in memory buffer");
+      rb_exc_raise(rb_funcall(transport_exception_class, new_method_id, 2, transport_end_of_file, rb_str_new2("Not enough bytes remain in memory buffer")));
     }
     StringValue(buffer_value);
     if (RSTRING_LEN(buffer_value) == 0) {
@@ -151,7 +152,7 @@ VALUE rb_thrift_memory_buffer_read_into_buffer(VALUE self, VALUE buffer_value, V
   while (i < size) {
     if (index >= RSTRING_LEN(buf)) {
       compact_buffer(self, buf, index);
-      rb_raise(rb_eEOFError, "Not enough bytes remain in memory buffer");
+      rb_exc_raise(rb_funcall(transport_exception_class, new_method_id, 2, transport_end_of_file, rb_str_new2("Not enough bytes remain in memory buffer")));
     }
     if (i >= RSTRING_LEN(buffer_value)) {
       compact_buffer(self, buf, index);
@@ -186,4 +187,6 @@ void Init_memory_buffer(void) {
   transport_negative_size = rb_const_get(transport_exception_class, rb_intern("NEGATIVE_SIZE"));
   rb_global_variable(&transport_exception_class);
   rb_global_variable(&transport_negative_size);
+  transport_end_of_file = rb_const_get(transport_exception_class, rb_intern("END_OF_FILE"));
+  rb_global_variable(&transport_end_of_file);
 }
