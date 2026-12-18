@@ -17,6 +17,7 @@
 # under the License.
 #
 
+import logging
 import re
 import ssl
 
@@ -25,6 +26,8 @@ import http.server as BaseHTTPServer
 from thrift.Thrift import TMessageType
 from thrift.server import TServer
 from thrift.transport import TTransport
+
+logger = logging.getLogger(__name__)
 
 # Content-Length is 1*DIGIT (RFC 9110 8.6).
 _CONTENT_LENGTH = re.compile('[0-9]+')
@@ -125,6 +128,19 @@ class THttpServer(TServer.TServer):
                     thttpserver.processor.process(iprot, oprot)
                 except ResponseException as exn:
                     exn.handler(self)
+                except Exception:
+                    # The HTTP server logs it and closes the connection.
+                    raise
+                except BaseException as exn:
+                    # The HTTP server would let this one end serve(), so the
+                    # request ends here.
+                    if TServer._ends_serving(exn):
+                        raise
+                    logger.exception(exn)
+                    if thttpserver._replied:
+                        self.close_connection = True
+                    else:
+                        self.send_error(500)
                 else:
                     if not thttpserver._replied:
                         # If the request was ONEWAY we would have replied already

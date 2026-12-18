@@ -48,6 +48,7 @@ py3-test: py3-build
 	$(PYTHON3) test/test_sasl_transport.py
 	$(PYTHON3) test/test_tornado_frame_size.py
 	$(PYTHON3) test/test_json_numeric_eof.py
+	$(PYTHON3) test/test_server_handler_errors.py
 else
 py3-build:
 py3-test:
@@ -96,6 +97,7 @@ check-local: all py3-test
 	$(PYTHON) test/test_sasl_transport.py
 	$(PYTHON) test/test_tornado_frame_size.py
 	$(PYTHON) test/test_json_numeric_eof.py
+	$(PYTHON) test/test_server_handler_errors.py
 
 
 clean-local:

@@ -20,6 +20,7 @@
 import queue
 import logging
 import os
+import sys
 import threading
 
 from thrift.protocol import TBinaryProtocol
@@ -27,6 +28,22 @@ from thrift.protocol.THeaderProtocol import THeaderProtocolFactory
 from thrift.transport import TTransport
 
 logger = logging.getLogger(__name__)
+
+
+def _ends_serving(error):
+    """Whether an exception that ends a call ends serve() as well.
+
+    A server keeps serving after a call ends with an exception, also with one
+    that derives from BaseException alone, such as a gevent or eventlet Timeout
+    that a handler did not catch, or asyncio's CancelledError. SystemExit,
+    KeyboardInterrupt and GeneratorExit still end serve(), and so does
+    greenlet's GreenletExit, with which a greenlet is killed.
+    """
+    if isinstance(error, (SystemExit, KeyboardInterrupt, GeneratorExit)):
+        return True
+    greenlet = sys.modules.get('greenlet')
+    greenlet_exit = getattr(greenlet, 'GreenletExit', None)
+    return isinstance(greenlet_exit, type) and isinstance(error, greenlet_exit)
 
 
 class TServer(object):
@@ -102,7 +119,9 @@ class TSimpleServer(TServer):
                     self.processor.process(iprot, oprot)
             except TTransport.TTransportException:
                 pass
-            except Exception as x:
+            except BaseException as x:
+                if _ends_serving(x):
+                    raise
                 logger.exception(x)
 
             itrans.close()
@@ -151,7 +170,9 @@ class TThreadedServer(TServer):
                 self.processor.process(iprot, oprot)
         except TTransport.TTransportException:
             pass
-        except Exception as x:
+        except BaseException as x:
+            if _ends_serving(x):
+                raise
             logger.exception(x)
 
         itrans.close()
@@ -201,7 +222,9 @@ class TThreadPoolServer(TServer):
                 self.processor.process(iprot, oprot)
         except TTransport.TTransportException:
             pass
-        except Exception as x:
+        except BaseException as x:
+            if _ends_serving(x):
+                raise
             logger.exception(x)
 
         itrans.close()
@@ -295,7 +318,9 @@ class TForkingServer(TServer):
                                 self.processor.process(iprot, oprot)
                         except TTransport.TTransportException:
                             pass
-                        except Exception as e:
+                        except BaseException as e:
+                            if _ends_serving(e):
+                                raise
                             logger.exception(e)
                             ecode = 1
                     finally:

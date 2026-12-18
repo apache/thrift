@@ -22,7 +22,7 @@ import logging
 
 from multiprocessing import Process, Value, Condition
 
-from .TServer import TServer
+from .TServer import TServer, _ends_serving
 from thrift.transport.TTransport import TTransportException
 
 logger = logging.getLogger(__name__)
@@ -84,7 +84,9 @@ class TProcessPoolServer(TServer):
                 self.processor.process(iprot, oprot)
         except TTransportException:
             pass
-        except Exception as x:
+        except BaseException as x:
+            if _ends_serving(x):
+                raise
             logger.exception(x)
 
         itrans.close()

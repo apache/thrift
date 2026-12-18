@@ -37,6 +37,7 @@ import queue
 
 from thrift.transport import TTransport
 from thrift.protocol.TBinaryProtocol import TBinaryProtocolFactory
+from thrift.server.TServer import _ends_serving
 
 __all__ = ['TNonblockingServer']
 
@@ -59,7 +60,9 @@ class Worker(threading.Thread):
                     break
                 processor.process(iprot, oprot)
                 callback(True, otrans.getvalue())
-            except Exception:
+            except BaseException as x:
+                if _ends_serving(x):
+                    raise
                 logger.exception("Exception while processing request", exc_info=True)
                 callback(False, b'')
 
