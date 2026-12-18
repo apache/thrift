@@ -24,7 +24,8 @@ require "thrift"
 
 class TestThriftTransport < Test::Unit::TestCase
   def test_accelerated_protocol
-    return if ENV["SKIP_BUILD_EXT"] == "1"
+    # rake build_ext builds no native extension on JRuby.
+    return if ENV["SKIP_BUILD_EXT"] == "1" || RUBY_ENGINE == "jruby"
     assert defined?(Thrift::BinaryProtocolAccelerated)
   end
 end

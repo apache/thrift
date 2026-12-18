@@ -56,7 +56,7 @@ describe "BinaryProtocol" do
       end
     end
 
-    it "should check binary lengths against the signed 32-bit range" do
+    it "should check binary lengths against the signed 32-bit range", skip_truffleruby: "TruffleRuby's RSTRING_LEN calls the overridden bytesize, so the C extension copies 2 GiB" do
       # A real 2 GiB string is too large for a spec, so these strings report their size.
       sized = lambda do |size|
         Class.new(String) { define_method(:bytesize) { size } }.new("abc")

@@ -68,7 +68,7 @@ describe "SSLServerSocket" do
       server&.close
     end
 
-    it "raises an error from the TLS context that is not a StandardError from accept, then keeps accepting" do
+    it "raises an error from the TLS context that is not a StandardError from accept, then keeps accepting", skip_jruby: "JRuby-OpenSSL does not raise an error from servername_cb out of accept" do
       context = server_context
       context.servername_cb = proc { raise LoadError, "callback failed" }
       server = build_server(client_timeout: 1, context: context)
@@ -147,7 +147,7 @@ describe "SSLServerSocket" do
       stop_thread(accept_thread)
     end
 
-    it "can be closed from a signal handler while accept waits" do
+    it "can be closed from a signal handler while accept waits", skip_jruby: "on JRuby, accept does not return after a signal handler closes the server socket", skip_truffleruby: "on TruffleRuby, closing a server socket does not wake a thread in accept" do
       server = build_server(client_timeout: 1)
       accept_thread = capture_accept(server)
       sleep 0.1 # let accept start waiting
@@ -334,7 +334,7 @@ describe "SSLServerSocket" do
       stop_thread(accept_thread)
     end
 
-    it "uses the same timeout for a stalled partial TLS handshake" do
+    it "uses the same timeout for a stalled partial TLS handshake", skip_jruby: "JRuby-OpenSSL sends an alert before closing a stalled handshake" do
       server = build_server(client_timeout: 0.05)
       client = TCPSocket.new("127.0.0.1", server.handle.to_io.local_address.ip_port)
       client.write("\x16\x03\x01\x00".b)
@@ -400,7 +400,7 @@ describe "SSLServerSocket" do
       end
     end
 
-    it "reports a reset client as a connection reset when TCP_NODELAY cannot be set" do
+    it "reports a reset client as a connection reset when TCP_NODELAY cannot be set", skip_jruby: "JRuby-OpenSSL reports a reset as OpenSSL::SSL::SSLError" do
       server = build_server(client_timeout: 1)
       # macOS rejects setsockopt with EINVAL once the peer has reset the connection.
       allow(server.handle.to_io).to receive(:accept_nonblock).and_wrap_original do |accept, **options|
@@ -422,7 +422,7 @@ describe "SSLServerSocket" do
       server&.close
     end
 
-    it "closes connections still in their TLS handshake when the server socket closes" do
+    it "closes connections still in their TLS handshake when the server socket closes", skip_jruby: "JRuby-OpenSSL sends an alert before closing a handshake" do
       server = build_server(client_timeout: 5)
       client = TCPSocket.new("127.0.0.1", server.handle.to_io.local_address.ip_port)
       client.write("\x16\x03\x01\x00".b)
@@ -498,7 +498,7 @@ describe "SSLServerSocket" do
       stop_thread(accept_thread)
     end
 
-    it "accepts a completed TLS handshake and preserves the client timeout" do
+    it "accepts a completed TLS handshake and preserves the client timeout", skip_jruby: "getsockopt(TCP_NODELAY) raises ENOPROTOOPT on JRuby" do
       server = build_server(client_timeout: 1)
       accept_thread = capture_accept(server)
       tcp_client, ssl_client = connect_ssl_client(server)
@@ -539,7 +539,7 @@ describe "SSLServerSocket" do
       stop_thread(accept_thread)
     end
 
-    it "supports resumed client-authenticated TLS sessions" do
+    it "supports resumed client-authenticated TLS sessions", skip_jruby: "JRuby-OpenSSL does not resume client-authenticated TLS sessions" do
       context = server_context
       context.verify_mode = OpenSSL::SSL::VERIFY_PEER | OpenSSL::SSL::VERIFY_FAIL_IF_NO_PEER_CERT
       # The legacy client certificate fixture is self-issued; this test exercises

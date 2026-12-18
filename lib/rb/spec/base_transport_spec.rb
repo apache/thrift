@@ -957,7 +957,7 @@ describe "BaseTransport" do
     [:buffered, :framed, :header, :http].each do |kind|
       size = kind == :buffered ? 4096 : 32_768
       [:read, :read_all, :read_byte, :read_into_buffer].each do |operation|
-        it "releases exhausted #{kind} storage after #{operation} while idle" do
+        it "releases exhausted #{kind} storage after #{operation} while idle", skip_jruby: "GC.start does not promise to collect unreachable objects on JRuby" do
           transport, reference = Thread.new do
             transport = input_transport(kind, "x".b * size)
             # Leave one byte for each public read entry point to consume.
@@ -1007,7 +1007,7 @@ describe "BaseTransport" do
         expect(input_storage(transport)).to be_empty
       end
 
-      it "releases consumed #{kind} input when a subsequent read fails" do
+      it "releases consumed #{kind} input when a subsequent read fails", skip_jruby: "GC.start does not promise to collect unreachable objects on JRuby" do
         transport, reference = Thread.new do
           transport = input_transport(kind, "x".b * size)
           transport.read_all(1)

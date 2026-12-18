@@ -574,6 +574,8 @@ describe "Server" do
       end
       expect { @server.rescuable_serve }.to(raise_error("ERROR1"))
       expect { @server.rescuable_serve }.to(raise_error("ERROR2"))
+      # The server thread pushes nil once serve has returned.
+      expect(Timeout.timeout(2) { exception_q.pop }).to be_nil
     end
 
     it "should serve using a thread pool" do
@@ -755,7 +757,7 @@ describe "Server" do
         expect(@log.string).to be_empty
       end
 
-      it "returns from serve once the server transport is closed and the running call has finished" do
+      it "returns from serve once the server transport is closed and the running call has finished", skip_truffleruby: "on TruffleRuby, closing a server socket does not wake a thread in accept" do
         entered = Queue.new
         release = Queue.new
         handler = Object.new
@@ -1123,7 +1125,7 @@ describe "Server" do
       expect(@handled).to be_empty
     end
 
-    it "waits for the threaded connection to finish closing" do
+    it "waits for the threaded connection to finish closing", skip_truffleruby: "on TruffleRuby, closing a server socket does not wake a thread in accept" do
       closing = Queue.new
       release = Queue.new
       factory = Thrift::BufferedTransportFactory.new
@@ -1176,7 +1178,7 @@ describe "Server" do
     [Thrift::SimpleServer, Thrift::ThreadedServer, Thrift::ThreadPoolServer].each do |server_class|
       kind = server_class.name.split("::").last
 
-      context "on #{kind}" do
+      context "on #{kind}", skip_truffleruby: ("on TruffleRuby, closing a server socket does not wake a thread in accept" unless server_class == Thrift::SimpleServer) do
         let(:server) { server_class.new(@processor, @server_transport, @transport_factory, logger: Logger.new(@log)) }
 
         it "does not process the next buffered request" do
@@ -1521,7 +1523,7 @@ describe "Server" do
       expect(Thread.current.name).to eq(caller_name)
     end
 
-    it "names nonblocking I/O and indexed workers before their first log messages" do
+    it "names nonblocking I/O and indexed workers before their first log messages", skip_jruby: "on JRuby, killing the IO thread in Queue#push raises ThreadError, which it logs" do
       names = Queue.new
       logger = double("logger")
       allow(logger).to receive(:debug) do |message|

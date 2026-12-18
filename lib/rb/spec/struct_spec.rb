@@ -545,7 +545,7 @@ describe "Struct" do
       }
     end
 
-    it "does not preallocate arrays from declared list sizes" do
+    it "does not preallocate arrays from declared list sizes", skip_truffleruby: "TruffleRuby calls Array.new itself while RSpec matches the mock" do
       struct = SpecNamespace::Foo.new
       prot = Thrift::BaseProtocol.new(double("transport"))
       declared_size = 1 << 30
@@ -790,7 +790,8 @@ describe "Struct" do
           def struct_fields; self.class::FIELDS; end
           def validate; end
         end
-        error = [NameError, /@7. is not allowed as an instance variable name/]
+        # JRuby and TruffleRuby say "not allowable".
+        error = [NameError, /@7. is not allow(ed|able) as an instance variable name/]
 
         expect { Thrift::Serializer.new.serialize(struct_class.new) }.to raise_error(*error)
         expect { Thrift::Deserializer.new.deserialize(struct_class.new, "\x08\x00\x01\x00\x00\x00\x05\x00".b) }.to raise_error(*error)

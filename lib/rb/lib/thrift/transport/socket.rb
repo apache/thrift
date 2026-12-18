@@ -42,7 +42,9 @@ module Thrift
     end
 
     def open?
-      !@handle.nil? && !@handle.closed?
+      # Read the handle once: another thread may close the socket meanwhile.
+      handle = @handle
+      !handle.nil? && !handle.closed?
     end
 
     def write(str)
@@ -118,8 +120,9 @@ module Thrift
 
       data = @handle.read_nonblock(sz, exception: false)
       return data unless data.is_a?(String)
-      # select cannot see what OpenSSL has already decrypted and buffered
-      while @handle.respond_to?(:pending) && @handle.pending > 0
+      # select cannot see what OpenSSL has already decrypted and buffered.
+      # JRuby-OpenSSL before 0.16.1 returns nil from pending.
+      while @handle.respond_to?(:pending) && @handle.pending.to_i > 0
         more = @handle.read_nonblock(sz, exception: false)
         break unless more.is_a?(String)
         data << more

@@ -55,6 +55,15 @@ RSpec.configure do |configuration|
   configuration.before(:each) do
     Thrift.type_checking = true
   end
+
+  # Tag an example or group with skip_jruby: "reason" or skip_truffleruby:
+  # "reason" to skip it on that engine only.
+  %w[jruby truffleruby].each do |engine|
+    tag = :"skip_#{engine}"
+    configuration.define_derived_metadata(tag) do |metadata|
+      metadata[:skip] ||= metadata[tag] if RUBY_ENGINE == engine
+    end
+  end
 end
 
 $:.unshift File.join(File.dirname(__FILE__), *%w[.. test debug_proto gen-rb])

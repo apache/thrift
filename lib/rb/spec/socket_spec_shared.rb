@@ -62,6 +62,17 @@ shared_examples_for "a socket" do
     expect(@socket).not_to be_open
   end
 
+  it "should not be open when another thread closes it while open? runs" do
+    @socket.open
+    # Another thread closes the socket right after open? has seen a handle.
+    allow(@handle).to receive(:nil?) do
+      allow(@handle).to receive(:closed?).and_return(true)
+      @socket.handle = nil
+      false
+    end
+    expect(@socket).not_to be_open
+  end
+
   it "should write data to the handle" do
     @socket.open
     expect(@handle).to receive(:write).with("foobar")
