@@ -44,7 +44,19 @@ module Thrift
       end
     rescue MalformedRequest
       Rack::Response.new([], 400, {Rack::CONTENT_TYPE => THRIFT_HEADER}).finish
-    rescue => error
+    rescue SystemExit, SignalException
+      raise
+    rescue ::Exception => error # rubocop:disable Lint/RescueException
+      # A Timeout around the request raises Timeout::ExitException, and Async
+      # (Falcon) cancels the task of a request with Async::Cancel, which older
+      # releases call Async::Stop. Both must end the request.
+      raise if defined?(Timeout::ExitException) && error.is_a?(Timeout::ExitException)
+      raise if defined?(Async::Cancel) && error.is_a?(Async::Cancel)
+      raise if defined?(Async::Stop) && error.is_a?(Async::Stop)
+
+      # Any other error, such as an application error that inherits from
+      # Exception, is answered with HTTP 500 like a StandardError, and does not
+      # reach the Rack server.
       env["rack.exception"] = error
       Rack::Response.new([], 500, {Rack::CONTENT_TYPE => THRIFT_HEADER}).finish
     end

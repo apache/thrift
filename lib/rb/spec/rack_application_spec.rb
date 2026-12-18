@@ -375,6 +375,57 @@ describe Thrift::RackApplication do
     end
   end
 
+  context "with a handler error outside StandardError" do
+    # An application error that inherits from Exception, which no rescue of
+    # the processor names.
+    class RackHandlerFailure < Exception; end # rubocop:disable Lint/InheritException
+
+    let(:handler) { double("handler") }
+    let(:processor) { Thrift::Test::Srv::Processor.new(handler) }
+    let(:protocol_factory) { Thrift::BinaryProtocolFactory.new }
+    let(:body) { request_body("primitiveMethod", Thrift::Test::Srv::PrimitiveMethod_args.new) }
+
+    before { header("Content-Type", "application/x-thrift") }
+
+    it "answers HTTP 500 and reports an Exception subclass a handler raises" do
+      error = RackHandlerFailure.new("raised by the handler")
+      expect(handler).to receive(:primitiveMethod).and_raise(error)
+      post "/", body
+
+      expect(last_response.status).to eq 500
+      expect(last_response.body).to be_empty
+      expect(last_response.headers["Content-Type"]).to eq "application/x-thrift"
+      expect(last_request.env["rack.exception"]).to equal error
+    end
+
+    [SystemExit, Interrupt].each do |error_class|
+      it "lets a #{error_class} from a handler propagate" do
+        expect(handler).to receive(:primitiveMethod).and_raise(error_class.new)
+        expect { post "/", body }.to raise_error(error_class)
+      end
+    end
+
+    ["Async::Cancel", "Async::Stop"].each do |name|
+      it "lets #{name}, which cancels the task of a request under Falcon, propagate" do
+        error_class = stub_const(name, Class.new(Exception)) # rubocop:disable Lint/InheritException
+        expect(handler).to receive(:primitiveMethod).and_raise(error_class.new)
+        expect { post "/", body }.to raise_error(error_class)
+      end
+    end
+
+    it "ends the request when a Timeout around it expires while a handler runs" do
+      started = Queue.new
+      allow(handler).to receive(:primitiveMethod) do
+        started << true
+        sleep 10
+        0
+      end
+
+      expect { Timeout.timeout(2) { post "/", body } }.to raise_error(Timeout::Error)
+      expect(started.size).to eq 1 # the call was running when the timeout fired
+    end
+  end
+
   context "response encoding boundary" do
     let(:handler) { double("handler") }
     let(:processor) { Thrift::Test::Srv::Processor.new(handler) }
