@@ -95,7 +95,10 @@ public class TSimpleServer extends TServer {
         if (!stopped_) {
           LOGGER.error("Thrift error occurred during processing of message.", tx);
         }
-      } catch (Exception x) {
+      } catch (Throwable x) {
+        // Not only an Exception: an Error that a handler throws, such as one from
+        // deep recursion, gets past the processor as well. It ends this client's
+        // connection but must not end serve(), as with the other servers.
         if (!stopped_) {
           LOGGER.error("Error occurred during processing of message.", x);
         }
