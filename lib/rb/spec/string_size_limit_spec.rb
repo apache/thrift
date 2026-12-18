@@ -59,7 +59,7 @@ describe "The maximum string size" do
   # runs out of data; what matters is the size the transport was asked for.
   def read_ignoring_missing_data
     yield
-  rescue EOFError, Thrift::TransportException
+  rescue Thrift::TransportException
     nil
   end
 

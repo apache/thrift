@@ -386,8 +386,9 @@ module Thrift
         wake_io_thread if read_again
       end
 
-      # Called by a worker that cannot decode a frame. Closing now makes the
-      # workers skip the connection's queued frames.
+      # Called by a worker after a call on the connection raised, whether its
+      # frame could not be decoded or the processor failed. Closing now makes
+      # the workers skip the connection's queued frames.
       def close_connection(fd)
         fd.close
         wake_io_thread
@@ -586,16 +587,13 @@ module Thrift
                 # later call as this one's. Writing a reply closes the
                 # connection when it fails, so a transport or protocol error
                 # on an open one means the frame itself could not be decoded,
-                # which is logged without a backtrace. A frame that ends
-                # before its message does raises EOFError from the memory
-                # buffer it is read from.
+                # which is logged without a backtrace.
                 #
                 # An exception outside StandardError, such as an application
                 # error that inherits from Exception, ends the call the same
                 # way: the worker keeps serving, so that the server keeps its
                 # number of workers.
-                undecodable = (e.is_a?(TransportException) || e.is_a?(ProtocolException) || e.is_a?(EOFError)) &&
-                              fd.open?
+                undecodable = (e.is_a?(TransportException) || e.is_a?(ProtocolException)) && fd.open?
                 @close_connection.call(fd) if fd.open?
                 if undecodable
                   @logger.debug "Closed a connection after a frame that could not be decoded: #{e.inspect}"

@@ -311,11 +311,7 @@ module Thrift
       @unframed_bytes_read = 0
 
       # Read first 4 bytes - could be frame length or protocol magic
-      begin
-        first_word = @transport.read_all(4)
-      rescue EOFError
-        raise TransportException.new(TransportException::END_OF_FILE, "Unexpected EOF reading frame size")
-      end
+      first_word = @transport.read_all(4)
       frame_size = first_word.unpack1("N")
 
       # Check for unframed binary protocol
@@ -344,11 +340,7 @@ module Thrift
       end
 
       # Read the complete frame
-      begin
-        frame_data = @transport.read_all(frame_size)
-      rescue EOFError
-        raise TransportException.new(TransportException::END_OF_FILE, "Unexpected EOF reading frame")
-      end
+      frame_data = @transport.read_all(frame_size)
       frame_buf = StringIO.new(frame_data)
 
       # Check the second word for protocol type

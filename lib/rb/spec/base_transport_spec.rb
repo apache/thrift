@@ -633,12 +633,20 @@ describe "BaseTransport" do
       expect(@buffer.read(@buffer.available)).to eq("abc \u20AC".encode("UTF-8").b)
     end
 
-    it "should throw an EOFError when there isn't enough data in the buffer" do
-      @buffer.reset_buffer("")
-      expect { @buffer.read(1) }.to raise_error(EOFError)
-
-      @buffer.reset_buffer("1234")
-      expect { @buffer.read(5) }.to raise_error(EOFError)
+    {
+      read: ->(buffer) { buffer.read(5) },
+      read_all: ->(buffer) { buffer.read_all(5) },
+      read_byte: ->(buffer) { 5.times { buffer.read_byte } },
+      read_into_buffer: ->(buffer) { buffer.read_into_buffer("\0".b * 5, 5) },
+    }.each do |operation, read|
+      it "raises END_OF_FILE from #{operation} when there isn't enough data in the buffer" do
+        ["", "1234"].each do |data|
+          @buffer.reset_buffer(data)
+          expect { read.call(@buffer) }.to raise_error(Thrift::TransportException, /Not enough bytes remain/) do |error|
+            expect(error.type).to eq(Thrift::TransportException::END_OF_FILE)
+          end
+        end
+      end
     end
 
     it "should reject negative read sizes without consuming input" do
@@ -654,7 +662,7 @@ describe "BaseTransport" do
       @buffer.reset_buffer("abcd")
 
       expect(@buffer.read(1)).to eq("a")
-      expect { @buffer.read(2**31) }.to raise_error(EOFError)
+      expect { @buffer.read(2**31) }.to raise_error(Thrift::TransportException)
       expect(@buffer.available).to eq(0)
     end
 
@@ -678,7 +686,7 @@ describe "BaseTransport" do
       destination = +"xx"
       @buffer.reset_buffer("a")
 
-      expect { @buffer.read_into_buffer(destination, 2) }.to raise_error(EOFError)
+      expect { @buffer.read_into_buffer(destination, 2) }.to raise_error(Thrift::TransportException)
       expect(destination).to eq("ax")
       expect(@buffer.available).to eq(0)
     end
@@ -706,7 +714,7 @@ describe "BaseTransport" do
       destination = "xx"
       @buffer.reset_buffer("")
 
-      expect { @buffer.read_into_buffer(destination, 1) }.to raise_error(EOFError)
+      expect { @buffer.read_into_buffer(destination, 1) }.to raise_error(Thrift::TransportException)
       expect(destination).to eq("xx")
     end
 
@@ -729,7 +737,7 @@ describe "BaseTransport" do
     it "should handle oversized read_all sizes without overflowing" do
       @buffer.reset_buffer("x")
 
-      expect { @buffer.read_all(3_397_380_576) }.to raise_error(EOFError)
+      expect { @buffer.read_all(3_397_380_576) }.to raise_error(Thrift::TransportException)
     end
 
     {
@@ -749,7 +757,7 @@ describe "BaseTransport" do
 
         expect(@buffer.available).to eq(0)
         expect(@buffer.instance_variable_get(:@buf)).to be_empty
-        expect { @buffer.read_byte }.to raise_error(EOFError)
+        expect { @buffer.read_byte }.to raise_error(Thrift::TransportException)
         expect(@buffer.read(0)).to eq("")
         @buffer.write("new")
         expect(@buffer.read_all(3)).to eq("new")
@@ -822,12 +830,12 @@ describe "BaseTransport" do
 
     it "releases storage after a partial read exhausts input" do
       @buffer.reset_buffer("abc")
-      expect { @buffer.read(4) }.to raise_error(EOFError)
+      expect { @buffer.read(4) }.to raise_error(Thrift::TransportException)
       expect(@buffer.instance_variable_get(:@buf)).to be_empty
 
       @buffer.reset_buffer("abc")
       destination = +"xxxx"
-      expect { @buffer.read_into_buffer(destination, 4) }.to raise_error(EOFError)
+      expect { @buffer.read_into_buffer(destination, 4) }.to raise_error(Thrift::TransportException)
       expect(destination).to eq("abcx")
       expect(@buffer.instance_variable_get(:@buf)).to be_empty
     end
@@ -935,7 +943,6 @@ describe "BaseTransport" do
 
     [:buffered, :framed, :header, :http].each do |kind|
       size = kind == :buffered ? 4096 : 32_768
-      eof_error = [:header, :http].include?(kind) ? Thrift::TransportException : EOFError
       [:read, :read_all, :read_byte, :read_into_buffer].each do |operation|
         it "releases exhausted #{kind} storage after #{operation} while idle" do
           transport, reference = Thread.new do
@@ -993,7 +1000,7 @@ describe "BaseTransport" do
           transport.read_all(1)
           reference = WeakRef.new(input_storage(transport))
           transport.read_all(size - 1)
-          expect { transport.read_all(1) }.to raise_error(eof_error)
+          expect { transport.read_all(1) }.to raise_error(Thrift::TransportException)
           [transport, reference]
         end.value
         # Ruby scans the machine stack conservatively, and a stale copy of the
@@ -1025,7 +1032,7 @@ describe "BaseTransport" do
         expect(transport.read_all(size - 4)).to eq("x" * (size - 4))
         expect(transport.read_byte).to eq(122)
         expect(input_storage(transport)).to be_empty
-        expect { transport.read_byte }.to raise_error(eof_error)
+        expect { transport.read_byte }.to raise_error(Thrift::TransportException)
       end
     end
 
@@ -1085,7 +1092,7 @@ describe "BaseTransport" do
         transport = Thrift::FramedTransport.new(source)
         output = "\0".b * 3
 
-        expect { transport.read_into_buffer(output, 3) }.to raise_error(EOFError)
+        expect { transport.read_into_buffer(output, 3) }.to raise_error(Thrift::TransportException)
         expect(output).to eq("ab\0")
         expect(input_storage(transport)).to be_empty
 

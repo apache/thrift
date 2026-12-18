@@ -355,6 +355,14 @@ call without a service name, with status 200 and the exception instead of status
 answers such a call whose arguments cannot be read with status 400 instead of 500. A message
 of another type still gets status 400.
 
+`Thrift::MemoryBufferTransport` now raises `Thrift::TransportException` with type
+`END_OF_FILE` when a read runs past its data, as the other transports do, instead of
+`EOFError`. `Thrift::Deserializer` reads through it, so `deserialize` raises the same error
+for truncated input. Code that rescues `EOFError` there must rescue
+`Thrift::TransportException` instead. `Thrift::JsonProtocol` now raises
+`Thrift::ProtocolException` for input that ends inside a `\u` escape from any transport, not
+only from a memory buffer.
+
 ### 0.25.0
 
 Ruby 2.7 support has been removed because the runtime reached end of life on

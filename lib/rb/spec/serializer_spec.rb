@@ -309,7 +309,7 @@ describe "Serializer" do
 
       expect {
         Thrift::Deserializer.new.deserialize(target, payload)
-      }.to raise_error(EOFError)
+      }.to raise_error(Thrift::TransportException)
       expect(target.simple).to eq(53)
       expect(target.opt_string).to be_nil
     end
@@ -396,7 +396,7 @@ describe "Serializer" do
 
       expect {
         Thrift::Deserializer.new.deserialize(target, payload)
-      }.to raise_error(EOFError)
+      }.to raise_error(Thrift::TransportException)
       expect(target.get_set_field).to be_nil
       expect(target.get_value).to be_nil
     end
@@ -414,7 +414,7 @@ describe "Serializer" do
         (1...data.bytesize).each do |length|
           expect {
             deserializer.deserialize(SpecNamespace::Foo.new, data.byteslice(0, length))
-          }.to raise_error(EOFError)
+          }.to raise_error(Thrift::TransportException) { |error| expect(error.type).to eq(Thrift::TransportException::END_OF_FILE) }
           expect(deserializer.deserialize(SpecNamespace::Foo.new, data)).to eq(value)
         end
       end

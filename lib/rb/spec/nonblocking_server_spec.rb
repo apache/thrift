@@ -1117,8 +1117,8 @@ describe "NonblockingServer" do
       client.write(frame("pi")) # shorter than the message it starts
 
       expect(Timeout.timeout(2) { client.read }).to eq("") # the server closed the connection
-      Timeout.timeout(2) { sleep 0.01 until @log.string.include?("EOFError") }
-      about_it = logged_messages.select { |_, message| message.include?("EOFError") }
+      Timeout.timeout(2) { sleep 0.01 until @log.string.include?("TransportException") }
+      about_it = logged_messages.select { |_, message| message.include?("TransportException") }
       expect(about_it.size).to eq(1)
       severity, message = about_it.first
       expect(severity).to eq("DEBUG")

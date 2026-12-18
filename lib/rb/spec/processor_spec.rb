@@ -226,13 +226,47 @@ describe "Processor" do
       expect(@processor.read_args(@prot, args_class)).to eql(args)
     end
 
-    it "keeps truncated argument input as a transport exception" do
-      transport = Thrift::IOStreamTransport.new(StringIO.new(""), StringIO.new)
-      protocol = Thrift::BinaryProtocol.new(transport)
+    [
+      Thrift::IOStreamTransport.new(StringIO.new(""), StringIO.new),
+      Thrift::MemoryBufferTransport.new,
+    ].each do |transport|
+      it "keeps truncated argument input from #{transport.class} as a transport exception" do
+        protocol = Thrift::BinaryProtocol.new(transport)
 
-      expect { @processor.read_args(protocol, SpecNamespace::NonblockingService::Sleep_args) }.to raise_error(Thrift::TransportException) do |error|
-        expect(error.type).to eq Thrift::TransportException::END_OF_FILE
+        expect { @processor.read_args(protocol, SpecNamespace::NonblockingService::Sleep_args) }.to raise_error(Thrift::TransportException) do |error|
+          expect(error.type).to eq Thrift::TransportException::END_OF_FILE
+        end
       end
+    end
+
+    it "reports a call whose arguments end early in a memory buffer as malformed" do
+      handler = double("Handler")
+      expect(handler).not_to receive(:sleep)
+      processor = SpecNamespace::NonblockingService::Processor.new(handler)
+      transport = input_protocol("sleep", Thrift::MessageTypes::CALL, 25, SpecNamespace::NonblockingService::Sleep_args.new(seconds: 3.0)).trans
+      truncated = Thrift::BinaryProtocol.new(Thrift::MemoryBufferTransport.new(transport.read(transport.available - 4)))
+      output_transport, output = output_protocol
+      errors = []
+
+      expect(processor.process(truncated, output) { |error, kind| errors << [error, kind] }).to be true
+      expect(errors).to match [[a_kind_of(Thrift::TransportException), :malformed_request]]
+
+      response = Thrift::BinaryProtocol.new(output_transport)
+      expect(response.read_message_begin).to eq ["sleep", Thrift::MessageTypes::EXCEPTION, 25]
+      exception = Thrift::ApplicationException.new
+      exception.read(response)
+      expect(exception.type).to eq Thrift::ApplicationException::INTERNAL_ERROR
+    end
+
+    it "reports a message header that ends early in a memory buffer as malformed" do
+      transport = input_protocol("sleep", Thrift::MessageTypes::CALL, 26).trans
+      truncated = Thrift::BinaryProtocol.new(Thrift::MemoryBufferTransport.new(transport.read(6)))
+      output_transport, output = output_protocol
+      errors = []
+
+      expect { @processor.process(truncated, output) { |error, kind| errors << [error.class, kind] } }.to raise_error(Thrift::TransportException)
+      expect(errors).to eq [[Thrift::TransportException, :malformed_request]]
+      expect(output_transport.available).to eq 0
     end
 
     it "classifies malformed JSON binary arguments as invalid protocol data" do

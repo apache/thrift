@@ -860,10 +860,7 @@ describe "HeaderTransport" do
             Thrift::MemoryBufferTransport.new("\x00" * available_size),
           )
 
-          expect { read_trans.read(1) }.to raise_error(
-            Thrift::TransportException,
-            "Unexpected EOF reading frame size",
-          ) do |error|
+          expect { read_trans.read(1) }.to raise_error(Thrift::TransportException) do |error|
             expect(error.type).to eq(Thrift::TransportException::END_OF_FILE)
           end
         end
@@ -873,10 +870,7 @@ describe "HeaderTransport" do
         frame = [4].pack("N") + "\x80\x01\x00".b
         read_trans = Thrift::HeaderTransport.new(Thrift::MemoryBufferTransport.new(frame))
 
-        expect { read_trans.read(1) }.to raise_error(
-          Thrift::TransportException,
-          "Unexpected EOF reading frame",
-        ) do |error|
+        expect { read_trans.read(1) }.to raise_error(Thrift::TransportException) do |error|
           expect(error.type).to eq(Thrift::TransportException::END_OF_FILE)
         end
       end
