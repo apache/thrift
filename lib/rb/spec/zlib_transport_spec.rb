@@ -20,7 +20,6 @@
 
 require "spec_helper"
 require "stringio"
-require "objspace"
 require "timeout"
 require "zlib"
 
@@ -145,8 +144,7 @@ describe Thrift::ZlibTransport do
     50.times do |i|
       data = transport.read_all(2000)
       expect(data).to eq(payload.byteslice(i * 2000, 2000))
-      expect(ObjectSpace.memsize_of(data)).to be < 4096
-      expect(ObjectSpace.memsize_of(data)).to be >= 2000
+      expect(StringStorage.shared?(data)).to be(false)
     end
   end
 

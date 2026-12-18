@@ -263,7 +263,7 @@ module Thrift
           @buffers.delete fd
         else
           # A copy, so that the tail does not share the larger string it came from.
-          @buffers[fd] = Bytes.empty_byte_buffer << buf.byteslice(offset..)
+          @buffers[fd] = Bytes.copy(buf.byteslice(offset..))
           buf = buf.byteslice(0, offset)
         end
         queue_frames fd, Frames.new(buf)
@@ -524,11 +524,11 @@ module Thrift
           if empty?
             # A string cut from the end of a longer one keeps all of it: copy
             # the last frame.
-            frame = Bytes.empty_byte_buffer << frame
+            frame = Bytes.copy(frame)
           elsif @first && @bytes.bytesize > DEFAULT_BUFFER
             # The first frame can be far longer than one read, of which the
             # others are part: keep none of its bytes with them.
-            @bytes = Bytes.empty_byte_buffer << @bytes.byteslice(@offset..)
+            @bytes = Bytes.copy(@bytes.byteslice(@offset..))
             @offset = 0
           end
           @first = false

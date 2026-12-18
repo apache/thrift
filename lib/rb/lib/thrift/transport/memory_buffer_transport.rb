@@ -138,8 +138,8 @@ module Thrift
         @index = 0
       elsif @index >= GARBAGE_BUFFER_SIZE && @index >= remaining
         # Copy at most as many bytes as have been consumed since the last copy.
-        # Appending to fresh storage also detaches a shared suffix immediately.
-        @buf = Bytes.empty_byte_buffer << @buf.slice(@index, remaining)
+        # The copy also detaches a shared suffix immediately.
+        @buf = Bytes.copy(@buf.slice(@index, remaining))
         @index = 0
       end
       # Cache the next boundary for pure Ruby reads. Appends can only move it

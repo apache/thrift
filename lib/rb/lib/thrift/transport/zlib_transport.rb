@@ -37,6 +37,11 @@ module Thrift
     # not yet read stay under about 4.2 MB whatever max_decompressed_size is.
     READ_BUFFER_SIZE = 4096
 
+    # CRuby shares the inflated data only with the last read, which read copies.
+    # JRuby shares it with every read, so read copies each one there.
+    COPY_EVERY_READ = RUBY_ENGINE == "jruby"
+    private_constant :COPY_EVERY_READ
+
     def self.validate_options(level, max_decompressed_size)
       unless level.is_a?(Integer) && level >= Zlib::DEFAULT_COMPRESSION && level <= Zlib::BEST_COMPRESSION
         raise ArgumentError, "level must be an Integer from #{Zlib::DEFAULT_COMPRESSION} to #{Zlib::BEST_COMPRESSION}"
@@ -111,9 +116,11 @@ module Thrift
       if @index >= @rbuf.bytesize
         # A slice that ends where the inflated data ends shares all of it, so
         # copy it before letting the inflated data go.
-        data = Bytes.empty_byte_buffer << data if data.bytesize < @rbuf.bytesize
+        data = Bytes.copy(data) if data.bytesize < @rbuf.bytesize
         @rbuf = Bytes.empty_byte_buffer
         @index = 0
+      elsif COPY_EVERY_READ
+        data = Bytes.copy(data)
       end
       data
     end

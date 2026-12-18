@@ -36,6 +36,20 @@ module Thrift
       end
     end
 
+    # Copies a binary string into storage of its own, so that a short string
+    # cut from a long one does not keep the long one in memory.
+    if RUBY_ENGINE == "truffleruby"
+      # TruffleRuby shares the storage of a string appended to an empty one,
+      # and of dup and String.new. pack writes the bytes out afresh.
+      def self.copy(string)
+        [string].pack("a*")
+      end
+    else
+      def self.copy(string)
+        "".b << string
+      end
+    end
+
     # Forces the encoding of the buffer to BINARY. If the buffer
     # passed is frozen and not already BINARY, then it will be duplicated.
     #
