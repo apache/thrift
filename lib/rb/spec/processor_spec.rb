@@ -389,6 +389,26 @@ describe "Processor" do
       expect(exception.type).to eq Thrift::ApplicationException::INTERNAL_ERROR
     end
 
+    it "answers a handler that raises an exception without a backtrace with an internal error and logs it" do
+      log = StringIO.new
+      handler = double("Handler")
+      # A frozen exception has no backtrace.
+      expect(handler).to receive(:sleep).with(3.0).and_raise(RuntimeError.new("handler failed").freeze)
+      processor = SpecNamespace::NonblockingService::Processor.new(handler, Logger.new(log))
+      args = SpecNamespace::NonblockingService::Sleep_args.new(seconds: 3.0)
+      input = input_protocol("sleep", Thrift::MessageTypes::CALL, 23, args)
+      output_transport, output = output_protocol
+
+      expect(processor.process(input, output)).to be true
+      expect(log.string).to include("handler failed")
+
+      response = Thrift::BinaryProtocol.new(output_transport)
+      expect(response.read_message_begin).to eq(["sleep", Thrift::MessageTypes::EXCEPTION, 23])
+      exception = Thrift::ApplicationException.new
+      exception.read(response)
+      expect(exception.type).to eq(Thrift::ApplicationException::INTERNAL_ERROR)
+    end
+
     it "logs the original transport backtrace when argument decoding fails" do
       error = Thrift::TransportException.new(Thrift::TransportException::END_OF_FILE, "request ended")
       error.set_backtrace(["request_reader.rb:37:in 'read'"])

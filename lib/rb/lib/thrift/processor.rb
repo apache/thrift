@@ -123,7 +123,8 @@ module Thrift
     private :decode_request
 
     def log_error(error)
-      @logger.debug "Internal error : #{error.message}\n#{error.backtrace.join("\n")}"
+      # A frozen exception has no backtrace.
+      @logger.debug "Internal error : #{error.message}\n#{error.backtrace.to_a.join("\n")}"
     end
     private :log_error
 
