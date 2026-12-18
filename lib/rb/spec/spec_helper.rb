@@ -22,6 +22,31 @@
 require "rubygems"
 require "rspec"
 
+# rake spec:coverage sets COVERAGE to the name of each run, and SimpleCov
+# merges the runs into one report. It must start before lib/thrift loads.
+if ENV["COVERAGE"]
+  require "simplecov"
+  SimpleCov.command_name ENV["COVERAGE"]
+  SimpleCov.merge_timeout 3600
+  SimpleCov.start do
+    enable_coverage :branch
+    track_files "lib/**/*.rb"
+    add_filter { |file| !file.project_filename.start_with?("/lib/") }
+  end
+
+  if ENV["COVERAGE"] == "pure"
+    # Hide the native extension so the specs cover the Ruby methods it
+    # replaces. lib/thrift/thrift_native.rb rescues the LoadError.
+    Kernel.prepend(Module.new do
+      private def require(feature)
+        raise LoadError, "thrift_native is hidden in the pure coverage run" if feature == "thrift_native"
+
+        super
+      end
+    end)
+  end
+end
+
 $:.unshift File.join(File.dirname(__FILE__), *%w[.. ext])
 
 require "thrift"

@@ -225,6 +225,14 @@ handles itself.
 - `bundle exec rake spec` runs the Ruby specs. It uses the Thrift compiler
   named by the `THRIFT` environment variable, or `../../compiler/cpp/thrift`
   when that is not set.
+- `bundle exec rake spec:coverage` measures line and branch coverage of `lib`
+  with SimpleCov. It runs the specs three times: with the native extension,
+  `spec/flat_spec.rb` on its own, and without the extension, so the Ruby
+  methods that the extension replaces are covered too. It prints the merged
+  totals and writes a report for each file to `coverage/index.html`. When the
+  extension is not built (`SKIP_BUILD_EXT=1` or JRuby), the first run uses the
+  Ruby methods as well, and the totals miss code that only runs with the
+  extension.
 - `bundle exec rake test` runs the cross-language test suite; it must be
   executed from a full Thrift checkout.
 - `bundle exec rake build_ext` (implicit in the tasks above) compiles the

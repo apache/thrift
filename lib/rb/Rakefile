@@ -41,10 +41,17 @@ RSpec::Core::RakeTask.new(:flatspec) do |t|
   t.rspec_opts = ["--color", "--format d"]
 end
 
-RSpec::Core::RakeTask.new(:'spec:rcov') do |t|
-  t.rspec_opts = ["--color", "--format d"]
-  t.rcov = true
-  t.rcov_opts = ["--exclude", "^spec,/gems/"]
+desc "Measure line and branch coverage of lib/thrift, with and without the native extension"
+task 'spec:coverage': [:'gen-rb', :build_ext] do
+  rm_rf "coverage"
+  # "pure" reruns the specs without the native extension (see spec_helper.rb).
+  { "native" => :realspec, "flat" => :flatspec, "pure" => :realspec }.each do |run, specs|
+    ENV["COVERAGE"] = run
+    Rake::Task[specs].reenable
+    Rake::Task[specs].invoke
+  end
+ensure
+  ENV.delete("COVERAGE")
 end
 
 desc "Compile the .thrift files for the specs"

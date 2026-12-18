@@ -264,6 +264,7 @@ SKILL.md
 /lib/py/thrift.egg-info/
 /lib/rb/debug_proto_test
 /lib/rb/.config
+/lib/rb/coverage/
 /lib/rb/ext/conftest.dSYM/
 /lib/rb/ext/mkmf.log
 /lib/rb/ext/thrift_native.bundle
