@@ -136,7 +136,8 @@ module Thrift
           @logger.debug "Starting #{self}"
           run
         rescue => e
-          @logger.error "#{self} stopped: #{e.inspect}\n#{e.backtrace.join("\n")}"
+          # A frozen exception has no backtrace.
+          @logger.error "#{self} stopped: #{e.inspect}\n#{e.backtrace.to_a.join("\n")}"
           @error = e
         end
       end

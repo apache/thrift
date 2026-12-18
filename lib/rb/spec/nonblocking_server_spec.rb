@@ -1410,23 +1410,28 @@ describe "NonblockingServer" do
       expect(Timeout.timeout(1) { late.read }).to eq("")
     end
 
-    context "when the IO thread fails" do
-      let(:server_transport_class) do
-        Class.new(Thrift::ServerSocket) do
-          def accept
-            super.tap do |socket|
-              socket.define_singleton_method(:to_io) { raise "unexpected failure" }
+    # A frozen exception has no backtrace.
+    [false, true].each do |frozen|
+      context "when the IO thread fails#{" with an exception without a backtrace" if frozen}" do
+        let(:server_transport_class) do
+          failure = RuntimeError.new("unexpected failure")
+          failure.freeze if frozen
+          Class.new(Thrift::ServerSocket) do
+            define_method(:accept) do
+              super().tap do |socket|
+                socket.define_singleton_method(:to_io) { raise failure }
+              end
             end
           end
         end
-      end
 
-      it "logs the failure and stops serving" do
-        connect
+        it "logs the failure and stops serving" do
+          connect
 
-        expect { @server_thread.join(2) }.to raise_error(RuntimeError, "unexpected failure")
-        expect(@log.string).to include("unexpected failure")
-        expect(@transport).to be_closed
+          expect { @server_thread.join(2) }.to raise_error(RuntimeError, "unexpected failure")
+          expect(@log.string).to include("unexpected failure")
+          expect(@transport).to be_closed
+        end
       end
     end
   end
