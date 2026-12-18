@@ -733,12 +733,15 @@ describe "NonblockingServer" do
     it "keeps only the bytes of the next frame once it has handed one to the workers" do
       io_manager = build_io_manager(max_frame_size: 100)
       frame = [100].pack("N") + ("y" * 100)
-      connection = connection_sending(frame + "\x00")
+      next_frame = [100].pack("N") + ("z" * 50)
+      connection = connection_sending(frame + next_frame)
 
       read_from(io_manager, connection)
 
       expect(frames_queued(io_manager)).to eq([[:frame, connection, frame]])
-      expect(io_manager.instance_variable_get(:@buffers).fetch(connection)).to eq("\x00".b)
+      buffer = io_manager.instance_variable_get(:@buffers).fetch(connection)
+      expect(buffer).to eq(next_frame)
+      expect(StringStorage.shared?(buffer)).to be(false)
     end
 
     it "hands no frame to the workers for a connection closed since it was read" do
@@ -887,8 +890,6 @@ describe "NonblockingServer" do
     end
 
     it "keeps none of a long frame's bytes with the frames read after it" do
-      skip "needs ObjectSpace.memsize_of" unless RUBY_ENGINE == "ruby"
-      require "objspace"
       stub_const("Thrift::NonblockingServer::IOManager::DEFAULT_BUFFER", 64)
       long = [2000].pack("N") + ("l" * 2000)
       short = Array.new(2) { |i| [200].pack("N") + (i.to_s * 200) }
@@ -900,9 +901,8 @@ describe "NonblockingServer" do
       last = frames.shift
       expect(last).to eq(short[1])
       expect(frames).to be_empty
-      # A string cut from the end of a longer one shares its bytes, keeps all
-      # of them, and has none of its own.
-      expect(ObjectSpace.memsize_of(last)).to be >= last.bytesize
+      # A string cut from the end of a longer one keeps all of its bytes.
+      expect(StringStorage.shared?(last)).to be(false)
     end
 
     it "hands on a frame read alone without copying it" do

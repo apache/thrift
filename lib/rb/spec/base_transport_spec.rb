@@ -818,6 +818,7 @@ describe "BaseTransport" do
     it "preserves a small unread suffix across compaction and subsequent writes" do
       @buffer.reset_buffer(("a" * 65_536) + ("z" * 1024))
       expect(@buffer.read(65_536)).to eq("a" * 65_536)
+      expect(StringStorage.shared?(@buffer.instance_variable_get(:@buf))).to be(false)
       @buffer.write("tail")
 
       expect(@buffer.available).to eq(1028)
