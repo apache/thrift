@@ -27,7 +27,7 @@ clients and services.
 
 ## Compatibility
 
-- Ruby MRI >= 3.0 (tested against current supported releases).
+- Ruby MRI >= 3.1 (tested against current supported releases).
 - JRuby works with the pure-Ruby implementation; the native extension is
   skipped automatically.
 - For the repo-wide transport, protocol, and server support matrix, see
@@ -36,7 +36,7 @@ clients and services.
 
 ## Installation
 
-- Requirements: Ruby >= 3.0.
+- Requirements: Ruby >= 3.1.
 - From RubyGems: `gem install thrift`
 - From source: `bundle install`, `gem build thrift.gemspec`, then install the
   resulting `thrift-*.gem`. The native accelerator is built when the gem is
@@ -242,6 +242,11 @@ handles itself.
 ## Breaking Changes
 
 ### 0.26.0
+
+Ruby 3.0 support has been removed because the runtime reached end of life on
+April 23, 2024. The Thrift gem now requires Ruby 3.1 or newer. Applications
+still running Ruby 3.0 must upgrade Ruby before installing Thrift 0.26.0 or
+remain on an earlier Thrift release.
 
 `Thrift::JsonProtocol` can now use any transport's `read_byte` method to read JSON
 strings. This cuts the number of temporary Strings. If you override `read`, keep
