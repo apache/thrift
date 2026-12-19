@@ -122,6 +122,34 @@ class TestJSONString(unittest.TestCase):
             protocol.readDouble()
         self.assertEqual(ctx.exception.type, TProtocolException.INVALID_DATA)
 
+    def test_non_finite_double_round_trip(self):
+        buf = TTransport.TMemoryBuffer()
+        protocol = TJSONProtocol(buf)
+        protocol.writeListBegin(TType.DOUBLE, 3)
+        for value in (float('inf'), float('-inf'), float('nan')):
+            protocol.writeDouble(value)
+        protocol.writeListEnd()
+        self.assertEqual(buf.getvalue(), b'["dbl",3,"Infinity","-Infinity","NaN"]')
+
+        protocol = TJSONProtocol(TTransport.TMemoryBuffer(buf.getvalue()))
+        protocol.readListBegin()
+        self.assertEqual([str(protocol.readDouble()) for _ in range(3)],
+                         ['inf', '-inf', 'nan'])
+
+    def test_non_finite_double_map_key(self):
+        buf = TTransport.TMemoryBuffer()
+        protocol = TJSONProtocol(buf)
+        protocol.writeMapBegin(TType.DOUBLE, TType.I32, 1)
+        protocol.writeDouble(float('nan'))
+        protocol.writeI32(1)
+        protocol.writeMapEnd()
+        self.assertEqual(buf.getvalue(), b'["dbl","i32",1,{"NaN":1}]')
+
+    def test_simple_json_non_finite_double(self):
+        buf = TTransport.TMemoryBuffer()
+        TSimpleJSONProtocol(buf).writeDouble(float('nan'))
+        self.assertEqual(buf.getvalue(), b'"NaN"')
+
 
 class TestJSONStringSizeLimit(unittest.TestCase):
     """A JSON string/number is quote- or character-delimited, so unlike a
