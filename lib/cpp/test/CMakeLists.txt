@@ -110,7 +110,7 @@ endif()
 
 add_executable(UnitTests ${UnitTest_SOURCES})
 target_link_libraries(UnitTests testgencpp boosttestframework)
-target_link_libraries(UnitTests thrift)
+target_link_libraries(UnitTests thrift ${CMAKE_DL_LIBS})
 if(WITH_ZLIB)
     target_link_libraries(UnitTests thriftz)
     target_compile_definitions(UnitTests PRIVATE THRIFT_TEST_WITH_ZLIB)

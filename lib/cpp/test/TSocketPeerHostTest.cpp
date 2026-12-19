@@ -20,68 +20,63 @@
 #include <thrift/thrift-config.h>
 
 #include <boost/test/unit_test.hpp>
-#include <cstring>
-#include <string>
 #include <thrift/transport/TSocket.h>
-#ifndef _WIN32
+
+#if defined(__linux__)
 #include <arpa/inet.h>
+#include <dlfcn.h>
+#include <netdb.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
-#include <unistd.h>
-#endif
 
 using apache::thrift::transport::TSocket;
 
-#ifndef _WIN32
+namespace {
+thread_local bool failReverseLookup = false;
+thread_local int reverseLookups = 0;
 
-// Fills the stack below the caller with bytes that are not printable, so
-// that a buffer left uninitialized by getPeerHost() shows up as garbage.
-#if defined(__GNUC__)
-__attribute__((noinline))
-#endif
-static void
-poisonStack() {
-  volatile char buf[16384];
-  for (size_t i = 0; i < sizeof(buf); ++i) {
-    buf[i] = static_cast<char>(0xFF);
+struct ReverseLookupFailure {
+  ReverseLookupFailure() {
+    reverseLookups = 0;
+    failReverseLookup = true;
   }
+  ~ReverseLookupFailure() { failReverseLookup = false; }
+};
+} // namespace
+
+extern "C" int getnameinfo(const sockaddr* addr,
+                           socklen_t addrlen,
+                           char* host,
+                           socklen_t hostlen,
+                           char* serv,
+                           socklen_t servlen,
+                           int flags) {
+  using Fn = decltype(&getnameinfo);
+  static Fn real = reinterpret_cast<Fn>(dlsym(RTLD_NEXT, "getnameinfo"));
+  if (failReverseLookup && !(flags & NI_NUMERICHOST)) {
+    ++reverseLookups;
+    return EAI_AGAIN;
+  }
+  return real(addr, addrlen, host, hostlen, serv, servlen, flags);
 }
 
 BOOST_AUTO_TEST_SUITE(TSocketPeerHostTest)
 
-// THRIFT-5327: a link-local IPv6 peer has no reverse DNS entry and the
-// reverse lookup can fail (for example EAI_AGAIN behind a stub resolver).
-// getPeerHost() must then return the numeric address, not an uninitialized
-// buffer. This only catches the bug where the lookup really fails, as in a
-// container without network access. Where a resolver answers the PTR query,
-// the first getnameinfo() call succeeds and the test passes without the fix.
 BOOST_AUTO_TEST_CASE(test_peer_host_when_reverse_lookup_fails) {
-  int fd = ::socket(AF_INET6, SOCK_STREAM, 0);
-  if (fd < 0) {
-    BOOST_TEST_MESSAGE("IPv6 is not available, skipping");
-    return;
-  }
+  int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+  BOOST_REQUIRE(fd >= 0);
+  TSocket socket(fd);
 
-  sockaddr_in6 peer;
-  std::memset(&peer, 0, sizeof(peer));
-  peer.sin6_family = AF_INET6;
-  peer.sin6_port = htons(9090);
-  BOOST_REQUIRE_EQUAL(inet_pton(AF_INET6, "fe80::1", &peer.sin6_addr), 1);
+  sockaddr_in peer{};
+  peer.sin_family = AF_INET;
+  peer.sin_port = htons(9090);
+  BOOST_REQUIRE_EQUAL(inet_pton(AF_INET, "192.0.2.1", &peer.sin_addr), 1);
+  socket.setCachedAddress(reinterpret_cast<sockaddr*>(&peer), sizeof(peer));
 
-  {
-    TSocket socket(fd);
-    socket.setCachedAddress(reinterpret_cast<sockaddr*>(&peer), sizeof(peer));
-
-    poisonStack();
-    std::string host = socket.getPeerHost();
-
-    BOOST_CHECK(!host.empty());
-    for (char c : host) {
-      BOOST_CHECK_MESSAGE(c >= 0x20 && c < 0x7F, "non-printable byte in peer host");
-    }
-    // The cached address is not touched by the lookup.
-    BOOST_CHECK_EQUAL(socket.getPeerAddress(), "fe80::1");
-  }
+  ReverseLookupFailure failure;
+  BOOST_CHECK_EQUAL(socket.getPeerHost(), "192.0.2.1");
+  BOOST_CHECK_EQUAL(reverseLookups, 1);
+  BOOST_CHECK_EQUAL(socket.getPeerAddress(), "192.0.2.1");
 }
 
 BOOST_AUTO_TEST_SUITE_END()

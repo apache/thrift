@@ -162,6 +162,7 @@ UnitTests_SOURCES = \
 	PeekProcessorTest.cpp
 
 UnitTests_LDADD = \
+  $(DL_LIBS) \
   libtestgencpp.la \
   $(top_builddir)/lib/cpp/libthriftz.la \
   libboosttestframework.la \
