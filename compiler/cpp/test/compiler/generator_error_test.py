@@ -39,6 +39,75 @@ class TestGeneratorError(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp_dir, ignore_errors=True)
 
+    def generate_zeitwerk(self, source, **includes):
+        for name, text in dict(includes, shop=source).items():
+            with open(os.path.join(self.tmp_dir, name + ".thrift"), "w") as f:
+                f.write(text)
+        return subprocess.run(
+            [os.path.abspath(self.THRIFT_COMPILER), "--gen", "rb:zeitwerk", "--recurse", "shop.thrift"],
+            cwd=self.tmp_dir, capture_output=True, text=True,
+        )
+
+    def test_zeitwerk_reports_unwritable_type_file(self):
+        os.makedirs(os.path.join(self.tmp_dir, "gen-rb", "shop", "item.rb"))
+        result = self.generate_zeitwerk("namespace rb Shop\nstruct Item {}")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("item.rb", result.stderr)
+
+    def test_zeitwerk_rejects_namespace_constant_loading_its_own_dependency(self):
+        result = self.generate_zeitwerk(
+            'include "orders.thrift"\nnamespace rb Shop.Api\nconst list<orders.Order> SAMPLE = [{}]',
+            types="namespace rb Shop.Api\nstruct Item {}",
+            orders='include "types.thrift"\nnamespace rb Sales\nstruct Order { 1: types.Item item }',
+        )
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("Shop::Api::SAMPLE", result.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.tmp_dir, "gen-rb")))
+
+    def test_zeitwerk_follows_field_defaults_when_loading_namespace_constants(self):
+        result = self.generate_zeitwerk(
+            'include "orders.thrift"\nnamespace rb Shop\nstruct Box { 1: orders.Order order = {} }\nconst Box BOX = {}',
+            types="namespace rb Shop\nenum Color { RED }",
+            orders='include "types.thrift"\nnamespace rb Sales\nstruct Order { 1: types.Color color }',
+        )
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("Box.order", result.stderr)
+
+    def test_zeitwerk_follows_loads_through_another_namespace(self):
+        result = self.generate_zeitwerk(
+            'include "orders.thrift"\nnamespace rb Shop\nconst orders.Order SAMPLE = {}',
+            types="namespace rb Shop\nstruct Item {}",
+            stock='include "types.thrift"\nnamespace rb Stock\nstruct Count {}\nconst types.Item ITEM = {}',
+            orders='include "stock.thrift"\nnamespace rb Sales\nstruct Order { 1: stock.Count count }',
+        )
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("reference cycle", result.stderr)
+
+    def test_zeitwerk_namespace_constant_cannot_mask_a_field_cycle(self):
+        result = self.generate_zeitwerk(
+            'include "sales.thrift"\ninclude "types.thrift"\nnamespace rb Shop\n'
+            'struct Box { 1: sales.Cart cart, 2: types.Item item }\nconst Box SAMPLE = {}',
+            types="namespace rb Shop\nstruct Tag {}\nstruct Item { 1: Order order }\n"
+                  "struct Order { 1: Item featured = {} }",
+            sales='include "types.thrift"\nnamespace rb Sales\nstruct Cart { 1: types.Tag tag, 2: types.Order order }',
+        )
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("Order.featured", result.stderr)
+
+    def test_zeitwerk_allows_child_namespace_loaded_by_parent(self):
+        result = self.generate_zeitwerk(
+            'include "parent.thrift"\nnamespace rb Shop.Api\nconst parent.Wrapper WRAPPED = {}',
+            child="namespace rb Shop.Api\nstruct Item {}",
+            parent='include "child.thrift"\nnamespace rb Shop\nstruct Wrapper { 1: child.Item item }\n'
+                   'const child.Item DEFAULT_ITEM = {}',
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_zeitwerk_rejects_constants_shadowed_by_the_runtime(self):
+        result = self.generate_zeitwerk("namespace rb Thrift\nconst i32 LIMIT = 1")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("Thrift::LIMIT", result.stderr)
+
     def test_std_exception_from_generator_is_reported_as_failure(self):
         result = subprocess.run(
             [self.THRIFT_COMPILER, "--gen", "c_glib", "-o", self.tmp_dir,

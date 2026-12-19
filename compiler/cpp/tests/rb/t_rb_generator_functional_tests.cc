@@ -23,8 +23,138 @@
 
 using std::map;
 using std::string;
+using Catch::Matchers::Contains;
 using cpp_generator_test_utils::parse_thrift_for_test;
 using cpp_generator_test_utils::read_file;
+
+static void parse_idl(t_program& program, const string& source)
+{
+    std::ofstream(program.get_path()) << source;
+    parse_thrift_for_test(&program);
+    std::remove(program.get_path().c_str());
+}
+
+static void generate_zeitwerk(const string& name, const string& source, t_program* included = nullptr,
+                              bool recursive = true)
+{
+    t_program program(name + ".thrift", name);
+    parse_idl(program, source);
+    program.set_recursive(recursive);
+    if (included) {
+        program.add_include(included);
+    }
+    std::unique_ptr<t_generator> gen(
+        t_generator_registry::get_generator(&program, "rb", {{"zeitwerk", ""}}, ""));
+    REQUIRE(gen != nullptr);
+    gen->generate_program();
+}
+
+TEST_CASE("t_rb_generator writes one Zeitwerk file per type without requires", "[functional]")
+{
+    const string dir = "gen-rb/shop/api/";
+    const string types = dir + "hive-metastore_types.rb";
+    const string constants = "gen-rb/shop/api.rb";
+    std::remove(constants.c_str());
+    std::remove(types.c_str());
+    generate_zeitwerk("hive-metastore",
+                      "namespace rb Shop.Api\n"
+                      "enum Color { RED }\n"
+                      "struct HTTPRequest {}\n"
+                      "union Choice { 1: i32 id }\n"
+                      "exception NotFound {}\n"
+                      "service Catalog {}\n"
+                      "const i32 LIMIT = 7\n");
+    REQUIRE_FALSE(std::ifstream(types).good());
+    for (string file : {"color", "h_t_t_p_request", "choice", "not_found", "catalog"}) {
+        INFO(file);
+        const string body = read_file(dir + file + ".rb");
+        REQUIRE_FALSE(body.empty());
+        REQUIRE(body.find("require ") == string::npos);
+    }
+    REQUIRE_FALSE(read_file(constants).empty());
+    std::remove(constants.c_str());
+    generate_zeitwerk("shop", "namespace rb Shop.Api\nstruct ShopTypes {}\nstruct ShopConstants {}\n");
+    REQUIRE_FALSE(std::ifstream(constants).good());
+    REQUIRE(read_file(dir + "shop_types.rb").find("class ShopTypes\n") != string::npos);
+    REQUIRE(read_file(dir + "shop_constants.rb").find("class ShopConstants\n") != string::npos);
+}
+
+TEST_CASE("t_rb_generator checks Zeitwerk requirements and Ruby names", "[functional]")
+{
+    REQUIRE_THROWS_WITH(generate_zeitwerk("shop", "namespace rb Shop\nstruct Item {}", nullptr, false),
+                        Contains("requires --recurse"));
+    REQUIRE_THROWS_WITH(generate_zeitwerk("shop", "struct Item {}"), Contains("requires namespace rb"));
+    REQUIRE_THROWS_WITH(generate_zeitwerk("shop", "namespace rb Shop\nstruct _Foo {}"),
+                        Contains("invalid Ruby constant _Foo"));
+    REQUIRE_THROWS_WITH(generate_zeitwerk("shop", "namespace rb Shop\nservice Catalog { void _ping() }"),
+                        Contains("invalid Ruby constant _ping_args"));
+}
+
+TEST_CASE("t_rb_generator rejects Zeitwerk collisions before writing", "[functional]")
+{
+    string source = "namespace rb Invalid\n";
+    string error;
+    t_program included("base.thrift", "base");
+    string base = "namespace rb Invalid\nstruct Sentinel {}\n";
+    SECTION("shared constant") {
+        base += "const i32 Limit = 1";
+        source += "const i32 limit = 2";
+        error = "constant collision: Invalid::Limit";
+    }
+    SECTION("constant and type") {
+        source += "const i32 sentinel = 7";
+        error = "constant collision: Invalid::Sentinel";
+    }
+    SECTION("constant and namespace") {
+        source = "namespace rb Invalid.Api\nstruct Item {}";
+        base += "const i32 Api = 1";
+        error = "constant collision: Invalid::Api";
+    }
+    SECTION("type and namespace path") {
+        source = "namespace rb Invalid.AB\nconst i32 LIMIT = 1";
+        base += "struct A_b {}";
+        error = "collision: invalid/a_b.rb";
+    }
+    SECTION("included type") {
+        base += "struct AB {}";
+        source += "struct A_b {}";
+        error = "collision: invalid/a_b.rb";
+    }
+    SECTION("incompatible inflections across namespaces") {
+        source = "namespace rb Other\nstruct A_b {}";
+        base += "struct AB {}";
+        error = "inflector conflict: a_b maps to both A_b and AB";
+    }
+    SECTION("incompatible inflections for a namespace and a type") {
+        source = "namespace rb Other.AB\nstruct Item {}";
+        base += "struct A_b {}";
+        error = "inflector conflict: a_b maps to both AB and A_b";
+    }
+    SECTION("service") {
+        source += "struct A_b {} service AB {}";
+        error = "collision: invalid/a_b.rb";
+    }
+    parse_idl(included, base);
+    const string sentinel = "gen-rb/invalid/sentinel.rb";
+    std::remove(sentinel.c_str());
+    REQUIRE_THROWS_WITH(generate_zeitwerk("shop", source, &included), Contains(error));
+    REQUIRE_FALSE(std::ifstream(sentinel).good());
+}
+
+TEST_CASE("t_rb_generator rejects struct defaults in Zeitwerk reference cycles", "[functional]")
+{
+    const string source = "namespace rb Invalid\nstruct Item { 1: list<Order> orders }\n"
+                          "typedef Item Alias\nstruct Box { 1: Item item }\nstruct Order { 1: ";
+    REQUIRE_THROWS_WITH(generate_zeitwerk("shop", source + "Item featured = {} }\nconst Item FIRST = {}"),
+                        Contains("Order.featured"));
+    for (string field : {"Item featured = {}", "Alias featured = {}", "list<Item> featured = [{}]",
+                         "set<Item> featured = [{}]", "map<i32, Item> featured = {1: {}}",
+                         "map<Item, i32> featured = {{}: 1}", "Box featured = {\"item\": {}}"}) {
+        INFO(field);
+        REQUIRE_THROWS_WITH(generate_zeitwerk("shop", source + field + " }"),
+                            Contains("Order.featured") && Contains("Item -> Order"));
+    }
+}
 
 TEST_CASE("t_rb_generator emits bare marker for CRLF blank RDoc lines", "[functional]")
 {

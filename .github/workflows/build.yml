@@ -1614,6 +1614,18 @@ jobs:
       - name: Run make check for lib/rb
         run: make -C lib/rb check
 
+      - name: Test generated Ruby with the latest compatible Zeitwerk
+        if: matrix.ruby-version == '4.0'
+        working-directory: lib/rb
+        env:
+          # Reuse setup-ruby's bundle without its deployment lock.
+          BUNDLE_IGNORE_CONFIG: 'true'
+          BUNDLE_PATH: vendor/bundle
+        run: |
+          trap 'git restore -- Gemfile.lock' EXIT
+          bundle update zeitwerk --conservative
+          bundle exec rspec spec/zeitwerk_spec.rb
+
       - name: Run make check for test/rb
         run: make -C test/rb check
 

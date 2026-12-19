@@ -82,6 +82,7 @@ GEM
     unicode-display_width (3.2.0)
       unicode-emoji (~> 4.1)
     unicode-emoji (4.2.0)
+    zeitwerk (2.6.18)
 
 PLATFORMS
   arm64-darwin
@@ -105,6 +106,7 @@ DEPENDENCIES
   simplecov (~> 0.22.0)
   thin (~> 1.7)
   thrift!
+  zeitwerk (~> 2.6)
 
 BUNDLED WITH
    2.2.34
