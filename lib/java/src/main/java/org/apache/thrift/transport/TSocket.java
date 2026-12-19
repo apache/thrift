@@ -183,6 +183,9 @@ public class TSocket extends TIOStreamTransport implements SocketAddressProvider
    */
   public void setSocketTimeout(int timeout) {
     socketTimeout_ = timeout;
+    if (socket_ == null) {
+      return;
+    }
     try {
       socket_.setSoTimeout(timeout);
     } catch (SocketException sx) {
@@ -251,11 +254,17 @@ public class TSocket extends TIOStreamTransport implements SocketAddressProvider
 
   @Override
   public SocketAddress getRemoteSocketAddress() {
+    if (socket_ == null) {
+      return null;
+    }
     return socket_.getRemoteSocketAddress();
   }
 
   @Override
   public SocketAddress getLocalSocketAddress() {
+    if (socket_ == null) {
+      return null;
+    }
     return socket_.getLocalSocketAddress();
   }
 }
