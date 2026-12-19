@@ -68,14 +68,15 @@ module Thrift
     end
 
     def read(sz)
+      rest = @rbuf.bytesize - @index
       @index += sz
-      ret = @rbuf.slice(@index - sz, sz) || Bytes.empty_byte_buffer
+      ret = @rbuf.slice(@index - sz, sz < rest ? sz : rest) || Bytes.empty_byte_buffer
 
       if ret.length == 0
         # An empty result tells read_all that the input ended.
         @rbuf = @transport.read([sz, DEFAULT_BUFFER].max) || Bytes.empty_byte_buffer
         @index = sz
-        ret = @rbuf.slice(0, sz) || Bytes.empty_byte_buffer
+        ret = @rbuf.slice(0, sz < @rbuf.bytesize ? sz : @rbuf.bytesize) || Bytes.empty_byte_buffer
       end
 
       ret

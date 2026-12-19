@@ -273,4 +273,21 @@ shared_examples_for "a socket" do
     expect(@socket.read(4)).to eq("ABCD")
     expect(@socket.read(5)).to eq("12345")
   end
+
+  it "should take what else has arrived after a full chunk, a chunk at a time" do
+    chunk = Thrift::Socket::READ_CHUNK_SIZE
+    @socket.timeout = nil
+    @socket.open
+    expect(@handle).to receive(:readpartial).with(chunk).and_return(+"a" * chunk)
+    expect(@handle).to receive(:read_nonblock).with(chunk, an_instance_of(String), exception: false).ordered.and_return(+"b" * chunk)
+    expect(@handle).to receive(:read_nonblock).with(chunk, an_instance_of(String), exception: false).ordered.and_return(+"c" * 5)
+    expect(@handle).to receive(:read_nonblock).with(chunk, an_instance_of(String), exception: false).ordered.and_return(:wait_readable)
+    expect(@socket.read(chunk * 4)).to eq(("a" * chunk) + ("b" * chunk) + "ccccc")
+  end
+
+  it "should ask the handle for at most READ_CHUNK_SIZE bytes on a nonblocking read" do
+    @socket.open
+    expect(@handle).to receive(:read_nonblock).with(Thrift::Socket::READ_CHUNK_SIZE, exception: false).and_return("ab")
+    expect(@socket.read_nonblock(16_384_000)).to eq("ab")
+  end
 end

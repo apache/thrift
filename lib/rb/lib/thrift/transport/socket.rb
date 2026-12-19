@@ -99,6 +99,17 @@ module Thrift
             wait_for(:write, deadline, want)
           end
         end
+        # A full chunk means more may have arrived: take it now, without
+        # waiting, so that a large message does not cost a call per chunk.
+        if data && data.bytesize == want && want < sz
+          scratch = @scratch ||= String.new(capacity: READ_CHUNK_SIZE)
+          while data.bytesize < sz
+            more = @handle.read_nonblock([sz - data.bytesize, READ_CHUNK_SIZE].min, scratch, exception: false)
+            break unless more.is_a?(String)
+
+            data << more
+          end
+        end
       rescue TransportException
         close
         raise
@@ -113,20 +124,22 @@ module Thrift
       data
     end
 
-    # Reads what has already arrived, without waiting: up to sz bytes, or over
-    # TLS, the rest of the current record (at most 16 KiB) if that is longer.
-    # Returns nil at the end of the stream, or :wait_readable or :wait_writable
-    # when nothing can be read yet, as IO#read_nonblock(exception: false)
-    # does. Any error closes the socket and raises a TransportException.
+    # Reads what has already arrived, without waiting: up to sz bytes and at
+    # most READ_CHUNK_SIZE, or over TLS, the rest of the current record (at
+    # most 16 KiB) if that is longer. Returns nil at the end of the stream, or
+    # :wait_readable or :wait_writable when nothing can be read yet, as
+    # IO#read_nonblock(exception: false) does. Any error closes the socket and
+    # raises a TransportException.
     def read_nonblock(sz)
       raise TransportException.new(TransportException::NOT_OPEN, "closed stream") unless open?
 
-      data = @handle.read_nonblock(sz, exception: false)
+      want = [sz, READ_CHUNK_SIZE].min
+      data = @handle.read_nonblock(want, exception: false)
       return data unless data.is_a?(String)
       # select cannot see what OpenSSL has already decrypted and buffered.
       # JRuby-OpenSSL before 0.16.1 returns nil from pending.
       while @handle.respond_to?(:pending) && @handle.pending.to_i > 0
-        more = @handle.read_nonblock(sz, exception: false)
+        more = @handle.read_nonblock(want, exception: false)
         break unless more.is_a?(String)
         data << more
       end

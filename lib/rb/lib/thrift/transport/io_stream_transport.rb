@@ -32,6 +32,7 @@ module Thrift
       # IO#read waits for sz bytes or the end of the input, which on a pipe or
       # socket can be never. readpartial returns what has arrived instead.
       @partial_reads = input.respond_to?(:readpartial)
+      @nonblocking_reads = input.respond_to?(:read_nonblock)
     end
 
     def open?; not @input.closed? or not @output.closed? end
@@ -40,13 +41,33 @@ module Thrift
     def read(sz)
       # Ask for at most one chunk; read_all calls read again for the remainder.
       want = [sz, READ_CHUNK_SIZE].min
-      return @input.read(want) unless @partial_reads
-
-      begin
-        @input.readpartial(want)
-      rescue EOFError
-        nil
+      data = if @partial_reads
+        begin
+          @input.readpartial(want)
+        rescue EOFError
+          nil
+        end
+      else
+        @input.read(want)
       end
+      return data unless data && data.bytesize == want && want < sz
+
+      # A full chunk means more may be available: take it now, so that a large
+      # message does not cost a call per chunk. An input without readpartial
+      # already waited for the whole size, so it still does.
+      scratch = @scratch ||= String.new(capacity: READ_CHUNK_SIZE)
+      while data.bytesize < sz
+        size = [sz - data.bytesize, READ_CHUNK_SIZE].min
+        more = if !@partial_reads
+          @input.read(size, scratch)
+        elsif @nonblocking_reads
+          @input.read_nonblock(size, scratch, exception: false)
+        end
+        break unless more.is_a?(String) && !more.empty?
+
+        data << more
+      end
+      data
     end
 
     def write(buf); @output.write(Bytes.force_binary_encoding(buf)) end

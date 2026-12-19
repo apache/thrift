@@ -203,5 +203,22 @@ describe "Socket" do
     end
 
     it_should_behave_like "a socket rejecting duplicate opens"
+
+    [nil, 5].each do |timeout|
+      it "reads a message longer than READ_CHUNK_SIZE in full with timeout #{timeout.inspect}" do
+        transport.timeout = timeout
+        transport.open
+        peer = accept_peer
+        message = Random.new(42).bytes((Thrift::Socket::READ_CHUNK_SIZE * 3) + 7)
+        writer = Thread.new { peer.write(message) }
+
+        expect(Timeout.timeout(5) { transport.read_all(message.bytesize) }).to eq(message)
+        writer.join
+      ensure
+        transport.close
+        peer&.close
+        listener.close
+      end
+    end
   end
 end

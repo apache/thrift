@@ -189,6 +189,26 @@ describe "BaseTransport" do
       expect(btrans.read(6)).to eq("emet")
     end
 
+    [(2**31) - 1, 2**31].each do |size|
+      it "should return the rest of the buffer when asked for #{size} bytes" do
+        btrans = Thrift::BufferedTransport.new(double("Transport", read: "abcd"))
+        expect(btrans.read(1)).to eq("a")
+
+        data = btrans.read(size)
+        # Check the size first: a string with the wrong size can be too large to print.
+        expect(data.bytesize).to eq(3)
+        expect(data).to eq("bcd")
+      end
+
+      it "should return what one refill brings when asked for #{size} bytes" do
+        btrans = Thrift::BufferedTransport.new(double("Transport", read: "abcd"))
+
+        data = btrans.read(size)
+        expect(data.bytesize).to eq(4)
+        expect(data).to eq("abcd")
+      end
+    end
+
     it "should buffer writes and send them on flush" do
       trans = double("Transport")
       btrans = Thrift::BufferedTransport.new(trans)
@@ -894,6 +914,36 @@ describe "BaseTransport" do
       expect(@input).to receive(:close)
       expect(@output).to receive(:close)
       @trans.close
+    end
+
+    it "asks an input with readpartial for at most READ_CHUNK_SIZE bytes" do
+      partial_input = double("PartialInput", closed?: false)
+      expect(partial_input).to receive(:readpartial).with(Thrift::BaseTransport::READ_CHUNK_SIZE).and_return("ab")
+      expect(Thrift::IOStreamTransport.new(partial_input, @output).read(16_384_000)).to eq("ab")
+    end
+
+    it "should return what is available after a full chunk, asking for a chunk at a time" do
+      chunk = Thrift::BaseTransport::READ_CHUNK_SIZE
+      message = Random.new(42).bytes((chunk * 3) + 7)
+      input = StringIO.new(message)
+      asked = []
+      %i[readpartial read_nonblock].each do |name|
+        allow(input).to(receive(name).and_wrap_original do |m, size, *rest, **kw|
+          asked << size
+          m.call(size, *rest, **kw)
+        end)
+      end
+
+      expect(Thrift::IOStreamTransport.new(input, @output).read(message.bytesize + 100)).to eq(message)
+      expect(asked.max).to eq(chunk)
+    end
+
+    it "should keep reading an input without readpartial up to the requested size" do
+      chunk = Thrift::BaseTransport::READ_CHUNK_SIZE
+      expect(@input).to receive(:read).with(chunk).ordered.and_return(+"a" * chunk)
+      expect(@input).to receive(:read).with(chunk, an_instance_of(String)).ordered.and_return(+"b" * 5)
+      expect(@input).to receive(:read).with(chunk - 5, an_instance_of(String)).ordered.and_return(nil)
+      expect(@trans.read(chunk * 2)).to eq(("a" * chunk) + "bbbbb")
     end
 
     context "over a pipe whose writer stays open" do
