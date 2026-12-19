@@ -48,9 +48,12 @@ module Thrift
       unless handle.nil?
         # From Ruby 3.4, TCPServer#accept can take a connection and then raise
         # IOError when another thread closes the socket, losing the
-        # connection (Ruby bug #22286).
+        # connection (Ruby bug #22286). On TruffleRuby, closing the socket
+        # does not wake a thread in wait_readable, so wait at most a second
+        # before accept_nonblock looks at the socket again and raises IOError
+        # once it is closed.
         until (sock = handle.accept_nonblock(exception: false)) != :wait_readable
-          handle.wait_readable
+          handle.wait_readable(1)
         end
         begin
           sock.setsockopt(::Socket::IPPROTO_TCP, ::Socket::TCP_NODELAY, 1)
