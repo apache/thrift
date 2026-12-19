@@ -66,7 +66,20 @@ public class TZlibTransport extends TIOStreamTransport {
     inputStream_ = new InflaterInputStream(new TTransportInputStream(transport_), new Inflater());
     outputStream_ =
         new DeflaterOutputStream(
-            new TTransportOutputStream(transport_), new Deflater(compressionLevel, false), true);
+            new TTransportOutputStream(transport_), new Deflater(compressionLevel, false), true) {
+          @Override
+          public void finish() throws IOException {
+            if (transport instanceof TSocket && !transport.isOpen()) {
+              // The output transport has already finished and closed this shared socket.
+              return;
+            }
+            super.finish();
+            if (transport instanceof TSocket) {
+              // Drain the socket buffer. On a message transport, flush can start another request.
+              out.flush();
+            }
+          }
+        };
   }
 
   @Override
@@ -89,11 +102,36 @@ public class TZlibTransport extends TIOStreamTransport {
     transport_.open();
   }
 
+  /**
+   * Finishes compression, drains a directly wrapped socket, and closes the underlying transport.
+   *
+   * <p>This can block while sending the compressed output. To abort pending I/O, close the
+   * underlying transport directly.
+   *
+   * <p>If finishing the output and closing the underlying transport both fail unchecked, the
+   * cleanup failure is suppressed on the first failure.
+   */
   @Override
   public void close() {
-    super.close();
-    if (transport_.isOpen()) {
-      transport_.close();
+    Throwable primaryFailure = null;
+    try {
+      super.close();
+    } catch (RuntimeException | Error failure) {
+      primaryFailure = failure;
+      throw failure;
+    } finally {
+      try {
+        if (transport_.isOpen()) {
+          transport_.close();
+        }
+      } catch (RuntimeException | Error cleanupFailure) {
+        if (primaryFailure == null) {
+          throw cleanupFailure;
+        }
+        if (cleanupFailure != primaryFailure) {
+          primaryFailure.addSuppressed(cleanupFailure);
+        }
+      }
     }
   }
 }
