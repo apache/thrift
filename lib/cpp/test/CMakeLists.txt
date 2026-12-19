@@ -179,7 +179,7 @@ if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
         boosttestframework
         ${CMAKE_DL_LIBS}
     )
-    target_link_libraries(TUnixSocketOptionsTest thrift)
+    target_link_libraries(TUnixSocketOptionsTest thrift ${CMAKE_DL_LIBS})
     if (WITH_LIBEVENT)
         # TNonblockingServerSocket is part of thriftnb in the CMake build.
         target_link_libraries(TUnixSocketOptionsTest thriftnb)

@@ -732,6 +732,16 @@ void TSocket::setLinger(bool on, int linger) {
     return;
   }
 
+#ifdef AF_UNIX
+  // A socket constructed from an existing descriptor may have no path.
+  sockaddr_storage addr;
+  socklen_t len = sizeof(addr);
+  if (::getsockname(socket_, reinterpret_cast<sockaddr*>(&addr), &len) == 0
+      && addr.ss_family == AF_UNIX) {
+    return;
+  }
+#endif
+
 #ifndef _WIN32
   struct linger l = {(lingerOn_ ? 1 : 0), lingerVal_};
 #else

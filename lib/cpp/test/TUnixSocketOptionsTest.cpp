@@ -95,6 +95,16 @@ BOOST_AUTO_TEST_CASE(test_nonblocking_server_listen_does_not_set_linger_on_unix_
 }
 #endif
 
+BOOST_AUTO_TEST_CASE(test_existing_unix_socket_does_not_set_linger) {
+  int fds[2];
+  BOOST_REQUIRE_EQUAL(::socketpair(AF_UNIX, SOCK_STREAM, 0, fds), 0);
+  TSocket socket(fds[0]);
+  unixLingerCalls = 0;
+  socket.setLinger(true, 1);
+  BOOST_CHECK_EQUAL(unixLingerCalls.load(), 0);
+  ::close(fds[1]);
+}
+
 BOOST_AUTO_TEST_SUITE_END()
 
 #else

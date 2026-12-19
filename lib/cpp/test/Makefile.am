@@ -225,6 +225,7 @@ TUnixSocketOptionsTest_SOURCES = \
 	TUnixSocketOptionsTest.cpp
 
 TUnixSocketOptionsTest_LDADD = \
+  $(DL_LIBS) \
   $(top_builddir)/lib/cpp/libthrift.la \
   libboosttestframework.la \
   $(DL_LIBS)
