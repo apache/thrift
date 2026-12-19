@@ -38,10 +38,12 @@ module Thrift
 
     # Returns up to sz bytes, or nil at the end of the input, as IO#read does.
     def read(sz)
-      return @input.read(sz) unless @partial_reads
+      # Ask for at most one chunk; read_all calls read again for the remainder.
+      want = [sz, READ_CHUNK_SIZE].min
+      return @input.read(want) unless @partial_reads
 
       begin
-        @input.readpartial(sz)
+        @input.readpartial(want)
       rescue EOFError
         nil
       end

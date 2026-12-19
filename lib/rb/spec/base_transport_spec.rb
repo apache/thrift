@@ -885,6 +885,11 @@ describe "BaseTransport" do
       expect(@trans.write("foobar")).to eq("+ write")
     end
 
+    it "asks the input for at most READ_CHUNK_SIZE bytes even when more is requested" do
+      expect(@input).to receive(:read).with(Thrift::BaseTransport::READ_CHUNK_SIZE).and_return("+ read")
+      expect(@trans.read(16_384_000)).to eq("+ read")
+    end
+
     it "should close both input and output when closed" do
       expect(@input).to receive(:close)
       expect(@output).to receive(:close)
@@ -911,6 +916,12 @@ describe "BaseTransport" do
         @writer.write("hello")
         buffered = Thrift::BufferedTransport.new(@trans)
         expect(Timeout.timeout(2) { buffered.read_all(5) }).to eq("hello")
+      end
+
+      it "assembles a message larger than READ_CHUNK_SIZE across reads" do
+        payload = "x" * ((Thrift::BaseTransport::READ_CHUNK_SIZE * 2) + 5)
+        @writer.write(payload)
+        expect(Timeout.timeout(2) { @trans.read_all(payload.bytesize) }).to eq(payload)
       end
 
       it "returns nil once the writer closes, as IO#read does" do

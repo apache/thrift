@@ -52,6 +52,10 @@ module Thrift
   end
 
   class BaseTransport
+    # The most bytes a single underlying read is asked for; read_all requests
+    # the remainder in further calls. 16 KiB is also the largest TLS record.
+    READ_CHUNK_SIZE = 16_384
+
     def open?; end
 
     def open; end

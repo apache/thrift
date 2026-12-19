@@ -82,18 +82,21 @@ module Thrift
       raise TransportException.new(TransportException::NOT_OPEN, "closed stream") unless open?
 
       @on_read&.call(true)
+      # Ask the handle for at most one chunk; read_all calls read again for the
+      # remainder.
+      want = [sz, READ_CHUNK_SIZE].min
       begin
         if @timeout.nil? || @timeout == 0
-          data = @handle.readpartial(sz)
+          data = @handle.readpartial(want)
         else
           deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + @timeout
 
           data = loop do
-            break @handle.read_nonblock(sz)
+            break @handle.read_nonblock(want)
           rescue IO::WaitReadable
-            wait_for(:read, deadline, sz)
+            wait_for(:read, deadline, want)
           rescue IO::WaitWritable
-            wait_for(:write, deadline, sz)
+            wait_for(:write, deadline, want)
           end
         end
       rescue TransportException

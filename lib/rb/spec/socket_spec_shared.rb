@@ -93,6 +93,19 @@ shared_examples_for "a socket" do
     expect(@socket.read(17)).to eq("test data")
   end
 
+  it "asks the handle for at most READ_CHUNK_SIZE bytes even when more is requested" do
+    @socket.open
+    expect(@handle).to receive(:readpartial).with(Thrift::BaseTransport::READ_CHUNK_SIZE).and_return("abc")
+    expect(@socket.read(16_384_000)).to eq("abc")
+  end
+
+  it "asks the handle for at most READ_CHUNK_SIZE bytes with a timeout even when more is requested" do
+    @socket.timeout = 3
+    @socket.open
+    expect(@handle).to receive(:read_nonblock).with(Thrift::BaseTransport::READ_CHUNK_SIZE).and_return("abc")
+    expect(@socket.read(16_384_000)).to eq("abc")
+  end
+
   it "should declare itself as closed when it has an error" do
     @socket.open
     expect(@handle).to receive(:write).with("fail").and_raise(StandardError)
