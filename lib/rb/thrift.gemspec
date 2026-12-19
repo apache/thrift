@@ -29,6 +29,7 @@ Gem::Specification.new do |s|
   s.add_development_dependency "rack-test",          "~> 0.8.3"
   s.add_development_dependency "rake",               "~> 13.3"
   s.add_development_dependency "rspec",              "~> 3.7"
+  s.add_development_dependency "zeitwerk",           "~> 2.6"
 
   s.metadata = {
     "bug_tracker_uri" => "https://issues.apache.org/jira/browse/THRIFT",

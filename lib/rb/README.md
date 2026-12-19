@@ -53,8 +53,88 @@ thrift --gen rb path/to/service.thrift
 thrift --gen rb:namespaced --recurse path/to/service.thrift
 ```
 
-Generated files are typically written to `gen-rb/` and can be required
-directly from your application.
+Both commands write to `gen-rb/` by default. Use these modes if your
+application loads generated files with `require`.
+
+## Autoloading with Zeitwerk and Rails
+
+Run `thrift --gen rb:zeitwerk --recurse shop.thrift` to generate one file per
+enum, struct, union, exception, and service. This option implies `namespaced`.
+With `namespace rb Shop.Api`, Zeitwerk loads `Shop::Api::Item` from
+`gen-rb/shop/api/item.rb`. You don't need to add `gen-rb` to `$LOAD_PATH` or
+require any generated files.
+
+Constants keep their usual Ruby names. For example, `Shop::Api::MAX_ITEMS`
+loads from `gen-rb/shop/api.rb`. The compiler combines constants from all IDLs
+in `Shop.Api` in that file. If the namespace has no constants, Zeitwerk creates
+the module from the directory instead.
+
+`--recurse` is required, even for a single IDL. Declare `namespace rb` in each
+IDL that defines types, services, or constants. If you have several entry points,
+create a `shop.thrift` that only includes them:
+
+```thrift
+include "catalog.thrift"
+include "orders.thrift"
+```
+
+Follow these four rules when using Zeitwerk:
+
+1. Require `thrift` before `loader.setup`. Otherwise a reload can remove the
+   runtime's `Thrift` module along with generated code in `Thrift.Test`.
+2. Lazy-load on one thread only. Call `loader.eager_load` before serving requests
+   concurrently and again after every `loader.reload`. Two threads loading
+   mutually dependent types for the first time can deadlock.
+3. Generate the entire tree in one run into a clean directory. Separate runs
+   can overwrite the same namespace file. Let Zeitwerk define modules that own
+   constants. If your app already defines `Shop::Api`, Zeitwerk skips
+   `shop/api.rb`, even during `zeitwerk:check`. The compiler rejects constants
+   directly in `Thrift` because the runtime defines that module. A nested
+   namespace such as `Thrift.Test` works.
+4. In Rails, give generated code its own loader outside the application's
+   autoload paths. This keeps Rails acronym rules from changing `Api` to `API`.
+   Rails eager-loads registered loaders when eager loading is enabled. Rails
+   classic mode is unsupported.
+
+```ruby
+# config/initializers/thrift_generated.rb
+require "thrift"
+loader = Zeitwerk::Loader.new
+loader.push_dir(Rails.root.join("gen-rb"))
+loader.setup
+```
+
+Run `bin/rails zeitwerk:check` after regenerating the files. Rails eager-loads
+all registered loaders, including the one above. Outside Rails, install the
+`zeitwerk` gem and run this check from the directory containing `gen-rb`:
+
+```bash
+ruby -rthrift -rzeitwerk -e '
+  loader = Zeitwerk::Loader.new
+  loader.push_dir("gen-rb")
+  loader.setup
+  loader.eager_load
+'
+```
+
+If the compiler warns about a name, add the suggested override before
+`loader.setup` in both your app and the check, for example
+`loader.inflector.inflect("sort_order" => "Sort_order")`. Zeitwerk applies
+the override to every `sort_order` file or directory the loader manages.
+The compiler rejects `SortOrder` and `Sort_order` in the same run, even in
+different namespaces, because they need different mappings for `sort_order`.
+
+The compiler checks Ruby names and output paths across all includes before
+writing files. For example, two IDLs can share `Shop.Api`, but they cannot
+both define `Shop::Api::MAX_ITEMS`.
+
+A field default cannot construct a struct that refers back to the enclosing type,
+even through a container. For example, if `Item` refers to `Order`, use an
+empty list as the default for `Order.items` and add items after loading.
+
+A namespace constant can also create a loading cycle. If `Sales::Order`
+has a `Shop::Api::Item` field, loading `Order` can load `Shop::Api` before
+`Order` is ready. Define an `Order` constant in `Sales` instead of `Shop::Api`.
 
 ## Basic Client Usage
 
