@@ -643,6 +643,27 @@ jobs:
           echo "$GITHUB_WORKSPACE/compiler/cpp" >> "$GITHUB_PATH"
           compiler/cpp/thrift -version
 
+      - name: Select .NET version-specific tests
+        id: net-version-tests
+        # Run once where both SDKs are installed; the suite tests .NET 10 and 11.
+        run: |
+          case "${{ matrix.dotnet-version }}" in
+            10)
+              echo "native-union-tests=true" >> "$GITHUB_OUTPUT"
+              ;;
+            11)
+              echo "native-union-tests=false" >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "Unsupported .NET version: ${{ matrix.dotnet-version }}" >&2
+              exit 1
+              ;;
+          esac
+
+      - name: Native union compiler contracts (C# 14 and C# 15)
+        if: steps.net-version-tests.outputs.native-union-tests == 'true'
+        run: python3 lib/netstd/Tests/codegen/native_union_compile_test.py compiler/cpp/thrift -v
+
       - name: Run netstd codegen tests
         shell: pwsh
         run: |
