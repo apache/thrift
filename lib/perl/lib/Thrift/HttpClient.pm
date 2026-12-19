@@ -218,7 +218,35 @@ sub flush
     # status of the response, and says so in the Client-Aborted header.
     my $max = $self->{maxResponseSize};
     $ua->max_size($max);
+
+    # Net::HTTP decodes a gzip or deflate transfer coding before LWP counts
+    # the maximum: it holds the raw chunks of a gzip body until the last one,
+    # and LWP::Protocol::http reads the next chunk again when one decodes to
+    # nothing, without returning to the loop that counts max_size. So no
+    # transfer coding is asked for, and a response in one other than chunked
+    # is not read. LWP moves Transfer-Encoding to Client-Transfer-Encoding
+    # before the response_header handlers run, and reads the body after them.
+    $ua->send_te(0);
+    my $refused;
+    $ua->add_handler(response_header => sub {
+        my ($response) = @_;
+        my @values = $response->header('Client-Transfer-Encoding');
+        # trimmed as Net::HTTP trims each value
+        my @codings = map { my $v = lc; $v =~ s/^\s+|\s+$//g; split(/\s*,\s*/, $v) } @values;
+        if (grep { $_ ne 'chunked' } @codings) {
+            ($refused = join(', ', @values)) =~ s/[^\x20-\x7e]/?/g;
+            $refused = substr($refused, 0, 100);
+            die "Transfer-Encoding '$refused' is not read\n";
+        }
+        return;
+    });
+
     my $response = $ua->request($request);
+    if (defined $refused) {
+        die Thrift::TTransportException->new(
+            "HTTP response with Transfer-Encoding '$refused' refused; only chunked is read",
+            Thrift::TTransportException::UNKNOWN);
+    }
     if (grep { $_ eq 'max_size' } $response->header('Client-Aborted')) {
         die Thrift::TTransportException->new(
             "HTTP response larger than the maximum ($max)",
