@@ -447,11 +447,29 @@ jobs:
           dir="$RUNNER_TEMP/java-install/opt/thrift-java"
           make -C lib/java install DESTDIR="$RUNNER_TEMP/java-install"
           ls -l "$dir"/libthrift-*.jar
+          jar=$(basename "$dir"/libthrift-*.jar)
+          make -C lib/java install DESTDIR="$RUNNER_TEMP/java-install"
           make -C lib/java uninstall DESTDIR="$RUNNER_TEMP/java-install"
           if ls "$dir"/*.jar 2>/dev/null; then
             echo "make uninstall left jars in $dir"
             exit 1
           fi
+          printf 'foreign jar' > "$dir/$jar"
+          make -C lib/java uninstall DESTDIR="$RUNNER_TEMP/java-install"
+          test "$(cat "$dir/$jar")" = 'foreign jar'
+          if make -C lib/java install DESTDIR="$RUNNER_TEMP/java-install"; then
+            echo "make install overwrote a pre-existing jar"
+            exit 1
+          fi
+          test "$(cat "$dir/$jar")" = 'foreign jar'
+          rm "$dir/$jar"
+          make -C lib/java install DESTDIR="$RUNNER_TEMP/java-install"
+          printf 'modified jar' > "$dir/$jar"
+          if make -C lib/java uninstall DESTDIR="$RUNNER_TEMP/java-install"; then
+            echo "make uninstall accepted a modified jar"
+            exit 1
+          fi
+          test "$(cat "$dir/$jar")" = 'modified jar'
 
       - name: Upload java libthrift artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
