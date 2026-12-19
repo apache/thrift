@@ -20,14 +20,111 @@
 // Following Gradle best practices to keep build logic organized
 
 // ----------------------------------------------------------------------------
-// Installation subtasks, not used currently, we use "make install/fast"
-task installDist(type: Copy, group: 'Install') {
+// Installation subtasks. "make install" runs installDist and "make uninstall"
+// runs uninstallDist, with install.path set to $(DESTDIR)$(JAVA_PREFIX);
+// installJavadoc is not used currently.
+// Keep a manifest in the installation itself so uninstall works from another
+// checkout and never removes a jar that was already present.
+def installManifest = {
+    file(installPath).toPath().resolve(".${jar.archiveFileName.get()}.installed")
+}
+def jarDigest = { path ->
+    java.security.MessageDigest.getInstance('SHA-256').digest(
+        java.nio.file.Files.readAllBytes(path)).encodeHex().toString()
+}
+def readInstalledJars = { manifest ->
+    def entries = new Properties()
+    if (java.nio.file.Files.exists(manifest, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+        if (!java.nio.file.Files.isRegularFile(manifest, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            throw new GradleException("Invalid installation manifest: $manifest")
+        }
+        manifest.toFile().withInputStream { entries.load(it) }
+        entries.each { name, digest ->
+            if (!(name ==~ /[^\\\/]+\.jar/) || !(digest ==~ /[0-9a-f]{64}/)) {
+                throw new GradleException("Invalid entry in installation manifest: $name")
+            }
+        }
+    }
+    entries
+}
+def saveInstalledJars = { manifest, entries ->
+    def temporary = java.nio.file.Files.createTempFile(manifest.parent, '.thrift-install-', '.tmp')
+    try {
+        temporary.toFile().withOutputStream { entries.store(it, null) }
+        java.nio.file.Files.move(temporary, manifest,
+            java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+            java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+    } finally {
+        java.nio.file.Files.deleteIfExists(temporary)
+    }
+}
+def isOwnedJar = { path, digest ->
+    java.nio.file.Files.isRegularFile(path, java.nio.file.LinkOption.NOFOLLOW_LINKS) &&
+        jarDigest(path) == digest
+}
+
+task installDist(group: 'Install', dependsOn: jar) {
     description = "Copy Thrift JAR and dependencies into $installPath location"
 
-    destinationDir = file(installPath)
+    doLast {
+        def manifest = installManifest()
+        def destination = manifest.parent
+        java.nio.file.Files.createDirectories(destination)
+        def installed = readInstalledJars(manifest)
+        def sources = [jar.archiveFile.get().asFile] + configurations.runtimeClasspath.files
 
-    from jar
-    from configurations.implementation
+        // Check the whole set before copying anything. Reinstalling an unchanged
+        // owned jar is safe; a collision with another installation is an error.
+        def names = new HashSet()
+        sources.each { source ->
+            def target = destination.resolve(source.name)
+            if (!names.add(source.name)) {
+                throw new GradleException("Duplicate installation filename: ${source.name}")
+            }
+            if (java.nio.file.Files.exists(target, java.nio.file.LinkOption.NOFOLLOW_LINKS) &&
+                !(isOwnedJar(target, installed.getProperty(source.name)) &&
+                    jarDigest(source.toPath()) == installed.getProperty(source.name))) {
+                throw new GradleException("Refusing to overwrite $target")
+            }
+        }
+
+        sources.each { source ->
+            def target = destination.resolve(source.name)
+            if (!java.nio.file.Files.exists(target, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                def digest = jarDigest(source.toPath())
+                java.nio.file.Files.copy(source.toPath(), target)
+                installed.setProperty(source.name, digest)
+                try {
+                    saveInstalledJars(manifest, installed)
+                } catch (Exception e) {
+                    java.nio.file.Files.deleteIfExists(target)
+                    throw e
+                }
+            } else if (!(isOwnedJar(target, installed.getProperty(source.name)) &&
+                jarDigest(source.toPath()) == installed.getProperty(source.name))) {
+                throw new GradleException("Refusing to overwrite $target")
+            }
+        }
+    }
+}
+
+task uninstallDist(group: 'Install') {
+    description = "Delete the files installDist copied into $installPath"
+
+    doLast {
+        def manifest = installManifest()
+        def installed = readInstalledJars(manifest)
+        installed.stringPropertyNames().each { name ->
+            def target = manifest.parent.resolve(name)
+            if (java.nio.file.Files.exists(target, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                if (!isOwnedJar(target, installed.getProperty(name))) {
+                    throw new GradleException("Refusing to delete modified jar $target")
+                }
+                java.nio.file.Files.delete(target)
+            }
+        }
+        java.nio.file.Files.deleteIfExists(manifest)
+    }
 }
 
 task installJavadoc(type: Copy, group: 'Install', dependsOn: javadoc) {
