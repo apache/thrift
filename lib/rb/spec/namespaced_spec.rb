@@ -59,6 +59,14 @@ describe "namespaced generation" do
     expect(defined?(NamespacedSpecNamespace::Hello)).to be_truthy
   end
 
+  it "uses container constants named as field defaults" do
+    defaults = NamespacedSpecNamespace::NamedDefaults.new
+
+    expect(defaults.nums).to eq([1, 2, 3])
+    expect(defaults.tags).to eq(Set.new(["a", "b"]))
+    expect(defaults.counts).to eq({"x" => 1})
+  end
+
   it "required an included file" do
     expect(defined?(OtherNamespace::SomeEnum)).to be_truthy
   end
