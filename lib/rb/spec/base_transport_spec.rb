@@ -1015,6 +1015,22 @@ describe "BaseTransport" do
       end
     end
 
+    # Walks the objects that root references, without following classes and
+    # modules into the rest of the heap.
+    def reachable_from?(root, target)
+      require "objspace"
+      seen = {}.compare_by_identity
+      pending = [root]
+      until pending.empty?
+        object = pending.pop
+        return true if object.equal?(target)
+        next if seen.key?(object) || object.is_a?(Module)
+        seen[object] = true
+        pending.concat(ObjectSpace.reachable_objects_from(object) || [])
+      end
+      false
+    end
+
     [:buffered, :framed, :header, :http].each do |kind|
       size = kind == :buffered ? 4096 : 32_768
       [:read, :read_all, :read_byte, :read_into_buffer].each do |operation|
@@ -1068,21 +1084,14 @@ describe "BaseTransport" do
         expect(input_storage(transport)).to be_empty
       end
 
-      it "releases consumed #{kind} input when a subsequent read fails", skip_jruby: "GC.start does not promise to collect unreachable objects on JRuby" do
-        transport, reference = Thread.new do
-          transport = input_transport(kind, "x".b * size)
-          transport.read_all(1)
-          reference = WeakRef.new(input_storage(transport))
-          transport.read_all(size - 1)
-          expect { transport.read_all(1) }.to raise_error(Thrift::TransportException)
-          [transport, reference]
-        end.value
-        # Ruby scans the machine stack conservatively, and a stale copy of the
-        # buffer's address there can keep it alive through one collection.
-        GC.start
-        GC.start
+      it "releases consumed #{kind} input when a subsequent read fails", skip_jruby: "JRuby has no ObjectSpace.reachable_objects_from" do
+        transport = input_transport(kind, "x".b * size)
+        transport.read_all(1)
+        storage = input_storage(transport)
+        transport.read_all(size - 1)
+        expect { transport.read_all(1) }.to raise_error(Thrift::TransportException)
         expect(input_storage(transport)).to be_empty
-        expect(reference.weakref_alive?).to be_falsey
+        expect(reachable_from?(transport, storage)).to be(false)
       end
 
       unless kind == :http
