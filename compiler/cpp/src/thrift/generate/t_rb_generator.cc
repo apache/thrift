@@ -485,8 +485,9 @@ void t_rb_generator::validate_zeitwerk(const vector<t_program*>& programs) {
   std::set<string> paths, constants, namespaces;
   map<string, string> inflections;
   for (auto p : programs) {
+    // Typedefs write no Ruby, so a program holding only typedefs needs no namespace.
     if (p->get_consts().empty() && p->get_enums().empty() && p->get_objects().empty()
-        && p->get_services().empty() && p->get_typedefs().empty()) {
+        && p->get_services().empty()) {
       continue;
     }
     if (!p->get_namespaces().count("rb") || p->get_namespace("rb").empty()) {

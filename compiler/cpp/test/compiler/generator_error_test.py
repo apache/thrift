@@ -103,6 +103,26 @@ class TestGeneratorError(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_zeitwerk_allows_includes_with_only_typedefs(self):
+        result = self.generate_zeitwerk(
+            'include "aliases.thrift"\nnamespace rb Shop\nstruct Item { 1: aliases.Id id, 2: aliases.Spot spot }',
+            aliases='include "geo.thrift"\ntypedef i64 Id\ntypedef geo.Point Spot',
+            geo="namespace rb Geo\nstruct Point {}",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with open(os.path.join(self.tmp_dir, "gen-rb", "shop", "item.rb")) as f:
+            self.assertIn("class: ::Geo::Point", f.read())
+
+    def test_zeitwerk_requires_namespace_where_a_typedef_target_is_defined(self):
+        result = self.generate_zeitwerk(
+            'include "aliases.thrift"\nnamespace rb Shop\nstruct Item { 1: aliases.Spot spot }',
+            aliases='include "geo.thrift"\ntypedef geo.Point Spot',
+            geo="struct Point {}",
+        )
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("requires namespace rb in", result.stderr)
+        self.assertIn("geo.thrift", result.stderr)
+
     def test_zeitwerk_rejects_constants_shadowed_by_the_runtime(self):
         result = self.generate_zeitwerk("namespace rb Thrift\nconst i32 LIMIT = 1")
         self.assertEqual(result.returncode, 1, result.stderr)
