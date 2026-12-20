@@ -176,6 +176,7 @@ codespell_ignore_words = \
 	nothin \
 	ois \
 	pevent \
+	reenable \
 	seh \
 	ser \
 	shouldnt \
