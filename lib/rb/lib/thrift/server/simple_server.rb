@@ -24,8 +24,7 @@ module Thrift
       return unless listen
 
       accept_clients do |client|
-        trans = @transport_factory.get_transport(client)
-        prot = @protocol_factory.get_protocol(trans)
+        trans, prot = wrap_client(client)
         begin
           process_client(client, prot)
         rescue SystemExit, SignalException
