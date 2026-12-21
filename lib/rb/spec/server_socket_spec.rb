@@ -157,6 +157,34 @@ describe "Thrift::ServerSocket" do
       expect(@socket).to be_closed
     end
 
+    # Another thread closes the socket right after the caller has seen a handle.
+    def close_on_first_nil_check(handle)
+      allow(handle).to receive(:nil?) do
+        allow(handle).to receive(:nil?).and_return(false)
+        allow(handle).to receive(:closed?).and_return(true)
+        @socket.close
+        false
+      end
+    end
+
+    it "should be closed when another thread closes it while closed? runs" do
+      handle = double("TCPServer", closed?: false, close: nil)
+      allow(TCPServer).to receive(:new).and_return(handle)
+      @socket.listen
+      close_on_first_nil_check(handle)
+      expect(@socket).to be_closed
+    end
+
+    it "should close once when another thread closes it while close runs" do
+      handle = double("TCPServer", closed?: false)
+      allow(TCPServer).to receive(:new).and_return(handle)
+      @socket.listen
+      close_on_first_nil_check(handle)
+      expect(handle).not_to receive(:close)
+      @socket.close
+      expect(@socket).to be_closed
+    end
+
     it "should provide a reasonable to_s" do
       expect(@socket.to_s).to eq("socket(:1234)")
     end

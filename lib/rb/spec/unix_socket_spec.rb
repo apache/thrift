@@ -175,6 +175,20 @@ describe "UNIXSocket" do
       expect(@socket).to be_closed
     end
 
+    it "should be closed when another thread closes it while closed? runs" do
+      handle = double("UNIXServer", closed?: false, close: nil)
+      allow(UNIXServer).to receive(:new).and_return(handle)
+      allow(File).to receive(:delete)
+      @socket.listen
+      # Another thread closes the socket right after closed? has seen a handle.
+      allow(handle).to receive(:nil?) do
+        allow(handle).to receive(:closed?).and_return(true)
+        @socket.close
+        false
+      end
+      expect(@socket).to be_closed
+    end
+
     it "should provide a reasonable to_s" do
       expect(@socket.to_s).to eq("domain(#{@path})")
     end

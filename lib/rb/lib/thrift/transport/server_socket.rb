@@ -69,12 +69,14 @@ module Thrift
     end
 
     def close
-      @handle.close unless @handle.nil? or @handle.closed?
+      handle = @handle
+      handle.close unless handle.nil? || handle.closed?
       @handle = nil
     end
 
     def closed?
-      @handle.nil? or @handle.closed?
+      handle = @handle
+      handle.nil? || handle.closed?
     end
 
     def to_io
