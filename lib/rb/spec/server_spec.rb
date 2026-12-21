@@ -803,6 +803,44 @@ describe "Server" do
         Timeout.timeout(2) { sleep(0.01) until @threads.list.empty? }
         expect(@log.string).to be_empty
       end
+
+      it "relays an IOError from a call that fails after the server transport is closed" do
+        entered = Queue.new
+        release = Queue.new
+        processor = double("Processor")
+        allow(processor).to receive(:process) do
+          entered << nil
+          release.pop
+          raise IOError, "processor failed"
+        end
+        server = described_class.new(processor, @server_transport, nil, @protocol_factory, 1, logger: Logger.new(@log))
+        results = Queue.new
+        in_server_threads do
+          Thread.new do
+            2.times do
+              results << server.rescuable_serve
+            rescue StandardError => e
+              results << e
+            end
+          end
+        end
+        port = Timeout.timeout(2) { @ready.pop }
+        client = TCPSocket.new("127.0.0.1", port)
+        Timeout.timeout(2) { entered.pop }
+
+        @server_transport.close
+        release << nil
+
+        error = Timeout.timeout(2) { results.pop }
+        expect(error).to be_a(IOError)
+        expect(error.message).to eq("processor failed")
+        # The worker started in its place finds the transport closed, so serve returns.
+        expect(Timeout.timeout(2) { results.pop }).to be_nil
+        Timeout.timeout(2) { sleep(0.01) until @threads.list.empty? }
+        expect(@log.string).to be_empty
+      ensure
+        client&.close
+      end
     end
   end
 
