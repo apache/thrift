@@ -66,7 +66,8 @@ module Thrift
     end
 
     def closed?
-      @handle.nil? or @handle.closed?
+      handle = @handle
+      handle.nil? || handle.closed?
     end
 
     def to_io
