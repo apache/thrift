@@ -413,6 +413,12 @@ describe Thrift::RackApplication do
       end
     end
 
+    it "lets the Rack::Timeout::RequestTimeoutException of rack-timeout propagate" do
+      error_class = stub_const("Rack::Timeout::RequestTimeoutException", Class.new(Exception)) # rubocop:disable Lint/InheritException
+      expect(handler).to receive(:primitiveMethod).and_raise(error_class.new)
+      expect { post "/", body }.to raise_error(error_class)
+    end
+
     it "ends the request when a Timeout around it expires while a handler runs" do
       started = Queue.new
       allow(handler).to receive(:primitiveMethod) do

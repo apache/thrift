@@ -49,10 +49,13 @@ module Thrift
     rescue ::Exception => error # rubocop:disable Lint/RescueException
       # A Timeout around the request raises Timeout::ExitException, and Async
       # (Falcon) cancels the task of a request with Async::Cancel, which older
-      # releases call Async::Stop. Both must end the request.
+      # releases call Async::Stop. rack-timeout raises
+      # Rack::Timeout::RequestTimeoutException and expects to catch it itself.
+      # All of them must end the request.
       raise if defined?(Timeout::ExitException) && error.is_a?(Timeout::ExitException)
       raise if defined?(Async::Cancel) && error.is_a?(Async::Cancel)
       raise if defined?(Async::Stop) && error.is_a?(Async::Stop)
+      raise if defined?(Rack::Timeout::RequestTimeoutException) && error.is_a?(Rack::Timeout::RequestTimeoutException)
 
       # Any other error, such as an application error that inherits from
       # Exception, is answered with HTTP 500 like a StandardError, and does not
