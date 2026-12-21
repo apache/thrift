@@ -17,7 +17,11 @@
  * under the License.
  */
 
+#include <cstdlib>
+#include <iomanip>
 #include <iostream>
+#include <limits>
+#include <locale>
 #include <string>
 
 #include "thrift/generate/t_generator.h"
@@ -140,6 +144,10 @@ private:
   // Write the rust representation of an enum.
   void render_enum_definition(t_enum* tenum, const string& enum_name);
 
+  // Write `impl Display` for an enum: the IDL name of the value, or the number for a value the
+  // IDL does not define.
+  void render_enum_display(const string& enum_name);
+
   // Write the impl blocks associated with the traits necessary to convert an enum to/from an i32.
   void render_enum_conversion(t_enum* tenum, const string& enum_name);
 
@@ -192,6 +200,35 @@ private:
   void render_struct_definition(const string& struct_name,
                                 t_struct* tstruct,
                                 t_rs_generator::e_struct_type struct_type);
+
+  // How `Default` is implemented for a struct: not at all, derived, or written by
+  // `render_struct_default_impl` because a field has an IDL default value.
+  enum e_default_impl { DEFAULT_NONE, DEFAULT_DERIVE, DEFAULT_IMPL };
+  e_default_impl struct_default_impl(t_struct* tstruct, t_rs_generator::e_struct_type struct_type);
+
+  // Return true if a user-defined struct or exception implements `Default`, either derived or
+  // written by `render_struct_default_impl`.
+  bool struct_has_default(t_struct* tstruct);
+  bool struct_has_default(t_struct* tstruct, set<t_struct*>& visiting);
+
+  // Return true if the value of a field of type `ttype` can be defaulted.
+  bool type_has_default(t_type* ttype, set<t_struct*>& visiting);
+
+  // Return true if the IDL default value of a field of type `ttype` can be written as Rust code.
+  bool can_render_default_value(t_type* ttype);
+
+  // Return true if reading a struct starts the `Option` field `tfield` at its IDL default value,
+  // which it keeps when it is missing on the wire.
+  bool reads_idl_default(t_field* tfield, t_rs_generator::e_struct_type struct_type);
+
+  // Return true if a value of type `ttype` contains doubles, whose IDL values clippy may take for
+  // approximations of constants such as PI.
+  bool type_contains_double(t_type* ttype);
+
+  // Write `impl Default` for a user-defined struct or exception with a field that has an IDL
+  // default value. Fields get their IDL default value, `Some` of it for `Option` fields; other
+  // required fields get the default value of their type, and other `Option` fields are `None`.
+  void render_struct_default_impl(const string& struct_name, t_struct* tstruct);
 
   // Writes the impl block associated with the rust representation of a struct. At minimum this
   // contains the methods to read from a protocol and write to a protocol. Additional methods may
@@ -598,7 +635,6 @@ void t_rs_generator::render_attributes_and_includes() {
   f_gen_ << "use std::collections::{BTreeMap, BTreeSet};" << '\n';
   f_gen_ << "use std::convert::{From, TryFrom};" << '\n';
   f_gen_ << "use std::default::Default;" << '\n';
-  f_gen_ << "use std::error::Error;" << '\n';
   f_gen_ << "use std::fmt;" << '\n';
   f_gen_ << "use std::fmt::{Display, Formatter};" << '\n';
   f_gen_ << "use std::rc::Rc;" << '\n';
@@ -616,7 +652,10 @@ void t_rs_generator::render_attributes_and_includes() {
   f_gen_ << "use thrift::protocol::verify_expected_sequence_number;" << '\n';
   f_gen_ << "use thrift::protocol::verify_expected_service_call;" << '\n';
   f_gen_ << "use thrift::protocol::verify_required_field_exists;" << '\n';
-  f_gen_ << "use thrift::server::TProcessor;" << '\n';
+  // the server module needs the `server` feature of the thrift crate
+  if (!get_program()->get_services().empty()) {
+    f_gen_ << "use thrift::server::TProcessor;" << '\n';
+  }
   f_gen_ << '\n';
 
   // add all the program includes
@@ -728,6 +767,9 @@ void t_rs_generator::render_const_value_holder(const string& name,
   f_gen_ << indent() << "impl " << holder_name << " {" << '\n';
   indent_up();
 
+  if (type_contains_double(ttype)) {
+    f_gen_ << indent() << "#[allow(clippy::approx_constant)]" << '\n';
+  }
   f_gen_ << indent() << "pub fn const_value() -> " << to_rust_type(ttype) << " {" << '\n';
   indent_up();
   render_const_value(ttype, tvalue, true, false);
@@ -737,6 +779,37 @@ void t_rs_generator::render_const_value_holder(const string& name,
   indent_down();
   f_gen_ << indent() << "}" << '\n';
   f_gen_ << '\n';
+}
+
+// Return the shortest literal of value that reads back as the same double.
+static string rust_double_literal(double value) {
+  string literal;
+  for (int precision = std::numeric_limits<double>::digits10;
+       precision <= std::numeric_limits<double>::max_digits10;
+       ++precision) {
+    ostringstream out;
+    out.imbue(std::locale::classic());
+    out << std::setprecision(precision) << value;
+    literal = out.str();
+    if (std::strtod(literal.c_str(), nullptr) == value) {
+      break;
+    }
+  }
+  return literal;
+}
+
+// Return escaped as the content of a byte string literal, which only takes ASCII: the other
+// bytes are written as \xHH.
+static string rust_byte_string_literal(const string& escaped) {
+  ostringstream out;
+  for (unsigned char c : escaped) {
+    if (c < 0x80) {
+      out << c;
+    } else {
+      out << "\\x" << std::hex << std::setw(2) << std::setfill('0') << static_cast<int>(c);
+    }
+  }
+  return out.str();
 }
 
 void t_rs_generator::render_const_value(t_type* ttype,
@@ -753,13 +826,13 @@ void t_rs_generator::render_const_value(t_type* ttype,
     case t_base_type::TYPE_STRING:
       if (tbase_type->is_binary()) {
         if (is_owned) {
-          f_gen_ << "\"" << tvalue->get_string() << "\""
+          f_gen_ << "\"" << get_escaped_string(tvalue) << "\""
                  << ".to_owned().into_bytes()";
         } else {
-          f_gen_ << "b\"" << tvalue->get_string() << "\"";
+          f_gen_ << "b\"" << rust_byte_string_literal(get_escaped_string(tvalue)) << "\"";
         }
       } else {
-        f_gen_ << "\"" << tvalue->get_string() << "\"";
+        f_gen_ << "\"" << get_escaped_string(tvalue) << "\"";
         if (is_owned) {
           f_gen_ << ".to_owned()";
         }
@@ -778,13 +851,25 @@ void t_rs_generator::render_const_value(t_type* ttype,
       f_gen_ << tvalue->get_integer();
       break;
     case t_base_type::TYPE_DOUBLE:
-      f_gen_ << "OrderedFloat::from(" << tvalue->get_double() << "_f64)";
+      if (tvalue->get_type() == t_const_value::CV_INTEGER) {
+        f_gen_ << "OrderedFloat::from(" << tvalue->get_integer() << "_f64)";
+      } else {
+        f_gen_ << "OrderedFloat::from(" << rust_double_literal(tvalue->get_double()) << "_f64)";
+      }
       break;
     default:
       throw "cannot generate const value for " + t_base_type::t_base_name(tbase_type->get_base());
     }
   } else if (ttype->is_typedef()) {
-    render_const_value(get_true_type(ttype), tvalue, is_owned, true);
+    // a forward typedef is a Box, see to_rust_type()
+    t_typedef* ttypedef = (t_typedef*)ttype;
+    if (ttypedef->is_forward_typedef()) {
+      f_gen_ << "Box::new(";
+      render_const_value(ttypedef->get_type(), tvalue, is_owned, true);
+      f_gen_ << ")";
+    } else {
+      render_const_value(ttypedef->get_type(), tvalue, is_owned, true);
+    }
   } else if (ttype->is_enum()) {
     f_gen_ << "{" << '\n';
     indent_up();
@@ -912,12 +997,33 @@ void t_rs_generator::generate_enum(t_enum* tenum) {
   string enum_name(rust_camel_case(tenum->get_name()));
   render_enum_definition(tenum, enum_name);
   render_enum_impl(tenum, enum_name);
+  render_enum_display(enum_name);
   render_enum_conversion(tenum, enum_name);
+}
+
+void t_rs_generator::render_enum_display(const string& enum_name) {
+  f_gen_ << "impl std::fmt::Display for " << enum_name << " {" << '\n';
+  indent_up();
+  f_gen_ << indent() << "fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {"
+         << '\n';
+  indent_up();
+  f_gen_ << indent() << "match self.variant_name() {" << '\n';
+  indent_up();
+  f_gen_ << indent() << "Some(name) => f.pad(name)," << '\n';
+  f_gen_ << indent() << "None => std::fmt::Display::fmt(&self.0, f)," << '\n';
+  indent_down();
+  f_gen_ << indent() << "}" << '\n';
+  indent_down();
+  f_gen_ << indent() << "}" << '\n';
+  indent_down();
+  f_gen_ << "}" << '\n';
+  f_gen_ << '\n';
 }
 
 void t_rs_generator::render_enum_definition(t_enum* tenum, const string& enum_name) {
   render_rustdoc((t_doc*)tenum);
-  f_gen_ << "#[derive(Copy, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]" << '\n';
+  // `Default` is 0, like the C++, Go and C# generators
+  f_gen_ << "#[derive(Copy, Clone, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]" << '\n';
   f_gen_ << "pub struct " << enum_name << "(pub i32);" << '\n';
   f_gen_ << '\n';
 }
@@ -951,6 +1057,36 @@ void t_rs_generator::render_enum_impl(t_enum* tenum, const string& enum_name) {
     }
     indent_down();
     f_gen_ << indent() << "];" << '\n';
+  }
+
+  // IDL name of each enum variant
+  {
+    f_gen_ << indent() << "/// The name of this value in the IDL, or `None` for a value" << '\n';
+    f_gen_ << indent() << "/// the IDL does not define. A value defined more than once" << '\n';
+    f_gen_ << indent() << "/// gets its first name." << '\n';
+    f_gen_ << indent() << "pub fn variant_name(&self) -> Option<&'static str> {" << '\n';
+    indent_up();
+    if (constants.empty()) {
+      f_gen_ << indent() << "None" << '\n';
+    } else {
+      f_gen_ << indent() << "match self.0 {" << '\n';
+      indent_up();
+      set<int> seen_values;
+      vector<t_enum_value*>::iterator constants_iter;
+      for (constants_iter = constants.begin(); constants_iter != constants.end();
+           ++constants_iter) {
+        t_enum_value* val = (*constants_iter);
+        if (seen_values.insert(val->get_value()).second) {
+          f_gen_ << indent() << val->get_value() << " => Some(\"" << val->get_name() << "\"),"
+                 << '\n';
+        }
+      }
+      f_gen_ << indent() << "_ => None," << '\n';
+      indent_down();
+      f_gen_ << indent() << "}" << '\n';
+    }
+    indent_down();
+    f_gen_ << indent() << "}" << '\n';
   }
 
   indent_down();
@@ -991,18 +1127,27 @@ void t_rs_generator::render_enum_conversion(t_enum* tenum, const string& enum_na
   indent_up();
   f_gen_ << indent() << "fn from(i: i32) -> Self {" << '\n';
   indent_up();
-  f_gen_ << indent() << "match i {" << '\n';
-  indent_up();
   vector<t_enum_value*> constants = tenum->get_constants();
-  vector<t_enum_value*>::iterator constants_iter;
-  for (constants_iter = constants.begin(); constants_iter != constants.end(); ++constants_iter) {
-    t_enum_value* val = (*constants_iter);
-    f_gen_ << indent() << val->get_value() << " => " << enum_name
-           << "::" << rust_enum_variant_name(val->get_name()) << "," << '\n';
+  if (constants.empty()) {
+    f_gen_ << indent() << enum_name << "(i)" << '\n';
+  } else {
+    f_gen_ << indent() << "match i {" << '\n';
+    indent_up();
+    vector<t_enum_value*>::iterator constants_iter;
+    set<int> seen_values;
+    for (constants_iter = constants.begin(); constants_iter != constants.end(); ++constants_iter) {
+      t_enum_value* val = (*constants_iter);
+      // a repeated value maps to its first name, like in the C++ generator
+      if (!seen_values.insert(val->get_value()).second) {
+        continue;
+      }
+      f_gen_ << indent() << val->get_value() << " => " << enum_name
+             << "::" << rust_enum_variant_name(val->get_name()) << "," << '\n';
+    }
+    f_gen_ << indent() << "_ => " << enum_name << "(i)" << '\n';
+    indent_down();
+    f_gen_ << indent() << "}" << '\n';
   }
-  f_gen_ << indent() << "_ => " << enum_name << "(i)" << '\n';
-  indent_down();
-  f_gen_ << indent() << "}" << '\n';
   indent_down();
   f_gen_ << indent() << "}" << '\n';
   indent_down();
@@ -1071,10 +1216,170 @@ void t_rs_generator::render_struct(const string& struct_name,
                                    t_rs_generator::e_struct_type struct_type) {
   render_type_comment(struct_name);
   render_struct_definition(struct_name, tstruct, struct_type);
+  if (struct_default_impl(tstruct, struct_type) == DEFAULT_IMPL) {
+    render_struct_default_impl(struct_name, tstruct);
+  }
   render_struct_impl(struct_name, tstruct, struct_type);
   if (struct_type == t_rs_generator::T_EXCEPTION) {
     render_exception_struct_error_trait_impls(struct_name, tstruct);
   }
+}
+
+t_rs_generator::e_default_impl t_rs_generator::struct_default_impl(
+    t_struct* tstruct,
+    t_rs_generator::e_struct_type struct_type) {
+  if (struct_type != t_rs_generator::T_REGULAR && struct_type != t_rs_generator::T_EXCEPTION) {
+    return DEFAULT_NONE;
+  }
+  if (!struct_has_default(tstruct)) {
+    return DEFAULT_NONE;
+  }
+  const vector<t_field*>& members = tstruct->get_sorted_members();
+  vector<t_field*>::const_iterator members_iter;
+  for (members_iter = members.begin(); members_iter != members.end(); ++members_iter) {
+    if ((*members_iter)->get_value() != nullptr) {
+      return DEFAULT_IMPL;
+    }
+  }
+  return DEFAULT_DERIVE;
+}
+
+bool t_rs_generator::struct_has_default(t_struct* tstruct) {
+  set<t_struct*> visiting;
+  return struct_has_default(tstruct, visiting);
+}
+
+bool t_rs_generator::struct_has_default(t_struct* tstruct, set<t_struct*>& visiting) {
+  if (tstruct->is_union()) {
+    return false;
+  }
+  if (!visiting.insert(tstruct).second) {
+    return false;
+  }
+  bool has_default = true;
+  const vector<t_field*>& members = tstruct->get_sorted_members();
+  vector<t_field*>::const_iterator members_iter;
+  for (members_iter = members.begin(); has_default && members_iter != members.end();
+       ++members_iter) {
+    t_field* member = *members_iter;
+    if (member->get_value() != nullptr) {
+      has_default = can_render_default_value(member->get_type());
+    } else if (!is_optional(member->get_req())) {
+      has_default = type_has_default(member->get_type(), visiting);
+    }
+  }
+  visiting.erase(tstruct);
+  return has_default;
+}
+
+bool t_rs_generator::type_has_default(t_type* ttype, set<t_struct*>& visiting) {
+  ttype = get_true_type(ttype);
+  if (ttype->is_base_type() || ttype->is_enum() || ttype->is_container()) {
+    return true;
+  }
+  if (ttype->is_struct() || ttype->is_xception()) {
+    return struct_has_default((t_struct*)ttype, visiting);
+  }
+  return false;
+}
+
+bool t_rs_generator::type_contains_double(t_type* ttype) {
+  ttype = get_true_type(ttype);
+  if (ttype->is_base_type()) {
+    return ((t_base_type*)ttype)->get_base() == t_base_type::TYPE_DOUBLE;
+  }
+  if (ttype->is_list()) {
+    return type_contains_double(((t_list*)ttype)->get_elem_type());
+  }
+  if (ttype->is_set()) {
+    return type_contains_double(((t_set*)ttype)->get_elem_type());
+  }
+  if (ttype->is_map()) {
+    return type_contains_double(((t_map*)ttype)->get_key_type())
+           || type_contains_double(((t_map*)ttype)->get_val_type());
+  }
+  return false;
+}
+
+bool t_rs_generator::can_render_default_value(t_type* ttype) {
+  ttype = get_true_type(ttype);
+  if (ttype->is_base_type()) {
+    return ((t_base_type*)ttype)->get_base() != t_base_type::TYPE_UUID;
+  }
+  if (ttype->is_enum()) {
+    return true;
+  }
+  if (ttype->is_list()) {
+    return can_render_default_value(((t_list*)ttype)->get_elem_type());
+  }
+  if (ttype->is_set()) {
+    return can_render_default_value(((t_set*)ttype)->get_elem_type());
+  }
+  if (ttype->is_map()) {
+    return can_render_default_value(((t_map*)ttype)->get_key_type())
+           && can_render_default_value(((t_map*)ttype)->get_val_type());
+  }
+  return false;
+}
+
+bool t_rs_generator::reads_idl_default(t_field* tfield,
+                                       t_rs_generator::e_struct_type struct_type) {
+  return is_optional(actual_field_req(tfield, struct_type)) && tfield->get_value() != nullptr
+         && can_render_default_value(tfield->get_type());
+}
+
+void t_rs_generator::render_struct_default_impl(const string& struct_name, t_struct* tstruct) {
+  const vector<t_field*>& members = tstruct->get_sorted_members();
+  vector<t_field*>::const_iterator members_iter;
+
+  // an IDL default value such as 3.141592653589793 is not meant as PI
+  bool writes_double = false;
+  for (members_iter = members.begin(); members_iter != members.end(); ++members_iter) {
+    t_field* member = *members_iter;
+    if (member->get_value() != nullptr && type_contains_double(member->get_type())) {
+      writes_double = true;
+    }
+  }
+
+  if (writes_double) {
+    f_gen_ << "#[allow(clippy::approx_constant, clippy::derivable_impls)]" << '\n';
+  } else {
+    f_gen_ << "#[allow(clippy::derivable_impls)]" << '\n';
+  }
+  f_gen_ << "impl Default for " << struct_name << " {" << '\n';
+  indent_up();
+  f_gen_ << indent() << "fn default() -> Self {" << '\n';
+  indent_up();
+  f_gen_ << indent() << struct_name << " {" << '\n';
+  indent_up();
+
+  for (members_iter = members.begin(); members_iter != members.end(); ++members_iter) {
+    t_field* member = *members_iter;
+    f_gen_ << indent() << rust_field_name(member) << ": ";
+    if (member->get_value() != nullptr) {
+      // like the other generators, an IDL default value holds for every field
+      if (is_optional(member->get_req())) {
+        f_gen_ << "Some(";
+      }
+      render_const_value(member->get_type(), member->get_value(), true, true);
+      if (is_optional(member->get_req())) {
+        f_gen_ << ")";
+      }
+    } else if (is_optional(member->get_req())) {
+      f_gen_ << "None";
+    } else {
+      f_gen_ << "Default::default()";
+    }
+    f_gen_ << "," << '\n';
+  }
+
+  indent_down();
+  f_gen_ << indent() << "}" << '\n';
+  indent_down();
+  f_gen_ << indent() << "}" << '\n';
+  indent_down();
+  f_gen_ << "}" << '\n';
+  f_gen_ << '\n';
 }
 
 void t_rs_generator::render_struct_definition(const string& struct_name,
@@ -1084,15 +1389,7 @@ void t_rs_generator::render_struct_definition(const string& struct_name,
 
   const vector<t_field*> members = tstruct->get_sorted_members();
   vector<t_field*>::const_iterator members_iter;
-  bool need_default
-      = struct_type == t_rs_generator::T_REGULAR || struct_type == t_rs_generator::T_EXCEPTION;
-  for (members_iter = members.begin(); need_default && members_iter != members.end();
-       ++members_iter) {
-    t_field* member = *members_iter;
-    if (!is_optional(member->get_req())) {
-      need_default = false;
-    }
-  }
+  bool need_default = struct_default_impl(tstruct, struct_type) == DEFAULT_DERIVE;
   f_gen_ << "#[derive(Clone, Debug" << (need_default ? ", Default" : "")
          << ", Eq, Hash, Ord, PartialEq, PartialOrd)]" << '\n';
   f_gen_ << visibility_qualifier(struct_type) << "struct " << struct_name << " {" << '\n';
@@ -1123,7 +1420,7 @@ void t_rs_generator::render_struct_definition(const string& struct_name,
 void t_rs_generator::render_exception_struct_error_trait_impls(const string& struct_name,
                                                                t_struct* tstruct) {
   // error::Error trait
-  f_gen_ << "impl Error for " << struct_name << " {}" << '\n';
+  f_gen_ << "impl std::error::Error for " << struct_name << " {}" << '\n';
   f_gen_ << '\n';
 
   // convert::From trait
@@ -1686,6 +1983,17 @@ bool t_rs_generator::needs_deref_on_container_write(t_type* ttype) {
 void t_rs_generator::render_struct_sync_read(const string& struct_name,
                                              t_struct* tstruct,
                                              t_rs_generator::e_struct_type struct_type) {
+  const vector<t_field*> members = tstruct->get_sorted_members();
+  vector<t_field*>::const_iterator members_iter;
+
+  // an IDL default value such as 3.141592653589793 is not meant as PI
+  for (members_iter = members.begin(); members_iter != members.end(); ++members_iter) {
+    if (reads_idl_default(*members_iter, struct_type)
+        && type_contains_double((*members_iter)->get_type())) {
+      f_gen_ << indent() << "#[allow(clippy::approx_constant)]" << '\n';
+      break;
+    }
+  }
   f_gen_ << indent()
          << "fn read_from_in_protocol(i_prot: &mut dyn TInputProtocol) -> thrift::Result<"
          << struct_name << "> {" << '\n';
@@ -1695,15 +2003,18 @@ void t_rs_generator::render_struct_sync_read(const string& struct_name,
   f_gen_ << indent() << "i_prot.read_struct_begin()?;" << '\n';
 
   // create temporary variables: one for each field in the struct
-  const vector<t_field*> members = tstruct->get_sorted_members();
-  vector<t_field*>::const_iterator members_iter;
   for (members_iter = members.begin(); members_iter != members.end(); ++members_iter) {
     t_field* member = (*members_iter);
     t_field::e_req member_req = actual_field_req(member, struct_type);
 
     f_gen_ << indent() << "let mut " << struct_field_read_temp_variable(member) << ": Option<"
            << to_rust_type(member->get_type()) << "> = ";
-    if (member_req == t_field::T_OPT_IN_REQ_OUT) {
+    if (reads_idl_default(member, struct_type)) {
+      // a field missing on the wire keeps its IDL default value, like in the other generators
+      f_gen_ << "Some(";
+      render_const_value(member->get_type(), member->get_value(), true, true);
+      f_gen_ << ");";
+    } else if (member_req == t_field::T_OPT_IN_REQ_OUT) {
       f_gen_ << opt_in_req_out_value(member->get_type()) << ";";
     } else {
       f_gen_ << "None;";
@@ -2675,6 +2986,9 @@ void t_rs_generator::render_sync_processor_definition_and_impl(t_service* tservi
   render_process_match_statements(tservice);
   f_gen_ << indent() << "method => {" << '\n';
   indent_up();
+  // read the call to the end, or the next call on the connection reads its arguments
+  f_gen_ << indent() << "i_prot.skip(TType::Struct)?;" << '\n';
+  f_gen_ << indent() << "i_prot.read_message_end()?;" << '\n';
   render_thrift_error("Application", "ApplicationError", "ApplicationErrorKind::UnknownMethod",
                       "format!(\"unknown method {}\", method)");
   indent_down();
@@ -2766,6 +3080,7 @@ void t_rs_generator::render_sync_process_function(t_function* tfunc, const strin
   // *always* read arguments from the input protocol
   f_gen_ << indent() << "let " << (has_non_void_args(tfunc) ? "args" : "_") << " = "
          << service_call_args_struct_name(tfunc) << "::read_from_in_protocol(i_prot)?;" << '\n';
+  f_gen_ << indent() << "i_prot.read_message_end()?;" << '\n';
 
   f_gen_ << indent() << "match handler." << service_call_handler_function_name(tfunc)
          << rust_sync_service_call_invocation(tfunc, "args.") << " {" << '\n'; // start match
