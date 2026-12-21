@@ -166,6 +166,19 @@ module Thrift
       end
     end
 
+    # Returns the transport and the protocol that the factories make for an
+    # accepted client. If a factory fails, closes the client and lets the
+    # error go on to the caller. A transport made before the failure owns the
+    # socket, so the client is closed through it.
+    def wrap_client(client)
+      trans = @transport_factory.get_transport(client)
+      prot = @protocol_factory.get_protocol(trans)
+      wrapped = true
+      [trans, prot]
+    ensure
+      close_client(client, trans || client) unless wrapped
+    end
+
     def close_client(client, trans)
       trans.close
     rescue Thrift::TransportException => e

@@ -78,8 +78,7 @@ module Thrift
             serving = false
             accept_clients do |client|
               serving = true
-              trans = @transport_factory.get_transport(client)
-              prot = @protocol_factory.get_protocol(trans)
+              trans, prot = wrap_client(client)
               begin
                 process_client(client, prot)
               rescue => e

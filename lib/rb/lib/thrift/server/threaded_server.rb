@@ -26,8 +26,7 @@ module Thrift
       return unless listen
 
       accept_clients do |client|
-        trans = @transport_factory.get_transport(client)
-        prot = @protocol_factory.get_protocol(trans)
+        trans, prot = wrap_client(client)
         # Count the connection even if shutdown runs before the thread starts.
         @lock.synchronize { @connections[client] = nil }
         Thread.new(prot, trans) do |p, t|
