@@ -269,6 +269,34 @@ RUN `# Rust dependencies` \
 ENV PATH=/home/${user}/.cargo/bin:$PATH
 USER root
 
+# Swift on Linux for cross tests, checked against the tarball's SHA-256.
+# This image keeps the oldest Swift release the binding supports.
+ARG SWIFT_VERSION=6.0.3
+ARG SWIFT_SHA256=09d0a53fbddf2878673dd12c1504e7143c788f195caec9f2329740946eba525c
+RUN apt-get install -yq \
+  binutils \
+  libc6-dev \
+  libcurl4-openssl-dev \
+  libedit2 \
+  libgcc-11-dev \
+  libpython3-dev \
+  libsqlite3-0 \
+  libstdc++-11-dev \
+  libxml2-dev \
+  libz3-dev \
+  tzdata \
+  unzip \
+  zlib1g-dev && \
+  cd / && \
+  wget --quiet https://download.swift.org/swift-${SWIFT_VERSION}-release/ubuntu2204/swift-${SWIFT_VERSION}-RELEASE/swift-${SWIFT_VERSION}-RELEASE-ubuntu22.04.tar.gz && \
+  echo "${SWIFT_SHA256}  swift-${SWIFT_VERSION}-RELEASE-ubuntu22.04.tar.gz" | sha256sum -c - && \
+  tar xf swift-${SWIFT_VERSION}-RELEASE-ubuntu22.04.tar.gz && \
+  mv swift-${SWIFT_VERSION}-RELEASE-ubuntu22.04 /usr/share/swift && \
+  rm swift-${SWIFT_VERSION}-RELEASE-ubuntu22.04.tar.gz
+
+ENV PATH=/usr/share/swift/usr/bin:$PATH
+RUN swift --version
+
 # Locale(s) for cpp unit tests
 RUN apt-get install -y --no-install-recommends \
   `# Locale dependencies` \

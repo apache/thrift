@@ -136,6 +136,7 @@ JIRA_COMPONENT_MAP = {
     "Python": "Python",
     "Ruby": "Ruby",
     "Rust": "Rust",
+    "Swift": "Swift",
     "TypeScript": "nodets",
     "Zig": "Zig",
 }
@@ -178,6 +179,7 @@ CLIENT_SECTION_MAP = {
     "rs": "Rust",
     "ruby": "Ruby",
     "rust": "Rust",
+    "swift": "Swift",
     "ts": "nodets",
     "zig": "Zig",
 }
@@ -208,6 +210,7 @@ GITHUB_LABEL_MAP = {
     "python": "Python",
     "ruby": "Ruby",
     "rust": "Rust",
+    "swift": "Swift",
     "typescript": "nodets",
     "zig": "Zig",
     "doc": "Documentation",
