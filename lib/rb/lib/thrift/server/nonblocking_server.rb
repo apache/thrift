@@ -103,6 +103,11 @@ module Thrift
         @max_frame_size = max_frame_size
         @connections = []
         @buffers = Hash.new { |h, k| h[k] = Bytes.empty_byte_buffer }
+        # Connections whose last read returned :wait_writable: a TLS read that
+        # must write first, such as a reply to a key update. They are read
+        # again once they are writable, not readable, as the bytes still to
+        # be read keep them readable meanwhile.
+        @read_when_writable = {}
         # Connections with a frame that the workers have not finished. They
         # have one frame of a connection at a time, so that its replies keep
         # their order and the frames held for it are bounded.
@@ -201,7 +206,8 @@ module Thrift
             # for its frame in progress: the kernel holds what it sends, and
             # TCP flow control slows the client.
             waiting = @frames_lock.synchronize { @waiting_frames.keys }
-            rd, = select([@signal_pipes[0], *(@connections - waiting)])
+            write_blocked = @read_when_writable.keys
+            rd, wr = select([@signal_pipes[0], *(@connections - waiting - write_blocked)], write_blocked - waiting)
           rescue IOError, Errno::EBADF
             # A worker closed a connection while select waited on it. Drop it and
             # select again; an error with every connection open is not that.
@@ -213,7 +219,8 @@ module Thrift
             # taken are kept. The pipe is readable, so nothing here waits.
             break if Thread.handle_interrupt(Object => :never) { read_signals } == :shutdown
           end
-          rd.each do |fd|
+          wr.each { |fd| @read_when_writable.delete fd }
+          [*rd, *wr].each do |fd|
             read_connection fd
           rescue TransportException
             remove_connection fd
@@ -236,7 +243,8 @@ module Thrift
         # for the rest of a record and holds up every other connection.
         data = fd.read_nonblock(DEFAULT_BUFFER)
         return end_connection(fd) if data.nil?
-        return if data.is_a?(Symbol) # :wait_readable or :wait_writable
+        @read_when_writable[fd] = true if data == :wait_writable
+        return if data.is_a?(Symbol)
         buf = @buffers[fd]
         buf << data
         # Find where the complete frames end, without copying them.
@@ -437,6 +445,7 @@ module Thrift
         # don't explicitly close it, a thread may still be writing to it
         @connections.delete fd
         @buffers.delete fd
+        @read_when_writable.delete fd
       end
 
       def join_worker_threads(shutdown_timeout)
