@@ -270,6 +270,63 @@ describe "NonblockingServer" do
       end
     end
 
+    # A TLS read can have to write first: OpenSSL answers a TLS 1.3 key update
+    # request while it reads, and a client that does not read can leave no room
+    # for the answer. The read then returns :wait_writable, while the bytes it
+    # could not read yet keep the connection readable.
+    it "waits for room to write before it reads again a connection whose read has to write first" do
+      reads = 0
+      accepted = Queue.new
+      allow(@transport).to receive(:accept).and_wrap_original do |accept|
+        socket = accept.call
+        socket.to_io.setsockopt(Socket::SOL_SOCKET, Socket::SO_SNDBUF, 4096)
+        # Like OpenSSL with a record it has yet to send: each read first
+        # writes as much of it as the kernel takes.
+        socket.instance_variable_set(:@unsent, "x".b * 1_000_000)
+        socket.define_singleton_method(:read_nonblock) do |sz|
+          reads += 1
+          unless @unsent.empty?
+            begin
+              written = to_io.write_nonblock(@unsent, exception: false)
+            rescue SystemCallError => e
+              # As Thrift::Socket#read_nonblock does with any error.
+              close
+              raise Thrift::TransportException.new(Thrift::TransportException::NOT_OPEN, e.message)
+            end
+            @unsent = @unsent.byteslice(written..) if written.is_a?(Integer)
+            return :wait_writable unless @unsent.empty?
+          end
+          super(sz)
+        end
+        accepted << socket
+        socket
+      end
+      # Its receive buffer is set before it connects, so that it is small.
+      address = @transport.to_io.local_address
+      tcp = Socket.new(address.afamily, :STREAM)
+      tcp.setsockopt(Socket::SOL_SOCKET, Socket::SO_RCVBUF, 4096)
+      tcp.connect(address)
+      transport = Thrift::FramedTransport.new(Thrift::IOStreamTransport.new(tcp, tcp))
+      client = SpecNamespace::NonblockingService::Client.new(Thrift::BinaryProtocol.new(transport))
+      Timeout.timeout(2) { accepted.pop }
+
+      client.send_greeting(true)
+      # The reads stop once the kernel holds all it takes of what the client
+      # does not read; how many writes that takes depends on the platform.
+      Timeout.timeout(3) do
+        loop do
+          before = reads
+          sleep 0.2
+          break if reads == before
+        end
+      end
+
+      Timeout.timeout(5) { tcp.read(1_000_000) }
+      expect(Timeout.timeout(2) { client.recv_greeting }).to eq(SpecNamespace::Hello.new)
+    ensure
+      tcp&.close
+    end
+
     it "answers every call of many that arrive in one write" do
       calls = 5000
       request = Thrift::MemoryBufferTransport.new
