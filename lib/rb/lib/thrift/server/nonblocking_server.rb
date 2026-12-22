@@ -103,6 +103,9 @@ module Thrift
         @max_frame_size = max_frame_size
         @connections = []
         @buffers = Hash.new { |h, k| h[k] = Bytes.empty_byte_buffer }
+        # The IO thread reads every connection into this string and copies the
+        # bytes to the connection's own buffer, so a read allocates no string.
+        @read_buffer = Bytes.empty_byte_buffer
         # Connections whose last read returned :wait_writable: a TLS read that
         # must write first, such as a reply to a key update. They are read
         # again once they are writable, not readable, as the bytes still to
@@ -241,7 +244,7 @@ module Thrift
       def read_connection(fd)
         # Read only what has arrived: a blocking read on a TLS connection waits
         # for the rest of a record and holds up every other connection.
-        data = fd.read_nonblock(DEFAULT_BUFFER)
+        data = fd.read_nonblock(DEFAULT_BUFFER, @read_buffer)
         return end_connection(fd) if data.nil?
         @read_when_writable[fd] = true if data == :wait_writable
         return if data.is_a?(Symbol)

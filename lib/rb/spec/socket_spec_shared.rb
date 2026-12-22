@@ -125,7 +125,7 @@ shared_examples_for "a socket" do
 
   it "should close and raise a TransportException when a nonblocking read fails" do
     @socket.open
-    expect(@handle).to receive(:read_nonblock).with(17, exception: false).and_raise(StandardError, "read failed")
+    expect(@handle).to receive(:read_nonblock).with(17, nil, exception: false).and_raise(StandardError, "read failed")
     expect { @socket.read_nonblock(17) }.to raise_error(Thrift::TransportException, "read failed") { |e| expect(e.type).to eq(Thrift::TransportException::NOT_OPEN) }
     expect(@socket).not_to be_open
   end
@@ -287,7 +287,15 @@ shared_examples_for "a socket" do
 
   it "should ask the handle for at most READ_CHUNK_SIZE bytes on a nonblocking read" do
     @socket.open
-    expect(@handle).to receive(:read_nonblock).with(Thrift::Socket::READ_CHUNK_SIZE, exception: false).and_return("ab")
+    expect(@handle).to receive(:read_nonblock).with(Thrift::Socket::READ_CHUNK_SIZE, nil, exception: false).and_return("ab")
     expect(@socket.read_nonblock(16_384_000)).to eq("ab")
+  end
+
+  it "should read into the buffer given to a nonblocking read" do
+    @socket.open
+    buffer = +"earlier bytes"
+    expect(@handle).to receive(:read_nonblock).with(17, buffer, exception: false) { buffer.replace("test data") }
+    expect(@socket.read_nonblock(17, buffer)).to equal(buffer)
+    expect(buffer).to eq("test data")
   end
 end

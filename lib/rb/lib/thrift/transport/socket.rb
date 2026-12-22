@@ -128,13 +128,14 @@ module Thrift
     # most READ_CHUNK_SIZE, or over TLS, the rest of the current record (at
     # most 16 KiB) if that is longer. Returns nil at the end of the stream, or
     # :wait_readable or :wait_writable when nothing can be read yet, as
-    # IO#read_nonblock(exception: false) does. Any error closes the socket and
-    # raises a TransportException.
-    def read_nonblock(sz)
+    # IO#read_nonblock(exception: false) does. Given a buffer, it replaces the
+    # buffer's contents with the bytes and returns it, instead of a new string.
+    # Any error closes the socket and raises a TransportException.
+    def read_nonblock(sz, buffer = nil)
       raise TransportException.new(TransportException::NOT_OPEN, "closed stream") unless open?
 
       want = [sz, READ_CHUNK_SIZE].min
-      data = @handle.read_nonblock(want, exception: false)
+      data = @handle.read_nonblock(want, buffer, exception: false)
       return data unless data.is_a?(String)
       # select cannot see what OpenSSL has already decrypted and buffered.
       # JRuby-OpenSSL before 0.16.1 returns nil from pending.

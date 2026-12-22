@@ -283,7 +283,7 @@ describe "NonblockingServer" do
         # Like OpenSSL with a record it has yet to send: each read first
         # writes as much of it as the kernel takes.
         socket.instance_variable_set(:@unsent, "x".b * 1_000_000)
-        socket.define_singleton_method(:read_nonblock) do |sz|
+        socket.define_singleton_method(:read_nonblock) do |sz, buffer|
           reads += 1
           unless @unsent.empty?
             begin
@@ -296,7 +296,7 @@ describe "NonblockingServer" do
             @unsent = @unsent.byteslice(written..) if written.is_a?(Integer)
             return :wait_writable unless @unsent.empty?
           end
-          super(sz)
+          super(sz, buffer)
         end
         accepted << socket
         socket
@@ -802,6 +802,26 @@ describe "NonblockingServer" do
       buffer = io_manager.instance_variable_get(:@buffers).fetch(connection)
       expect(buffer).to eq(next_frame)
       expect(StringStorage.shared?(buffer)).to be(false)
+    end
+
+    it "keeps the bytes of each connection apart when their reads take turns" do
+      io_manager = build_io_manager(max_frame_size: 100)
+      frames = %w[a b].map { |letter| [50].pack("N") + (letter * 50) }
+      buffers = []
+      connections = frames.map do |frame|
+        parts = [frame.byteslice(0, 30), frame.byteslice(30..)]
+        double("connection", open?: true).tap do |connection|
+          allow(connection).to receive(:read_nonblock) do |_size, buffer|
+            buffers << buffer
+            buffer.replace(parts.shift)
+          end
+        end
+      end
+
+      2.times { connections.each { |connection| read_from(io_manager, connection) } }
+
+      expect(frames_queued(io_manager)).to eq(connections.zip(frames).map { |connection, frame| [:frame, connection, frame] })
+      expect(buffers.uniq(&:object_id).size).to eq(1)
     end
 
     it "hands no frame to the workers for a connection closed since it was read" do

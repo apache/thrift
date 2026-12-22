@@ -53,7 +53,7 @@ describe "SSLSocket" do
       # JRuby-OpenSSL before 0.16.1, which JRuby 10.0.2.0 bundles, returns nil.
       @socket.open
       allow(@handle).to receive(:pending).and_return(nil)
-      expect(@handle).to receive(:read_nonblock).with(17, exception: false).once.and_return("test data")
+      expect(@handle).to receive(:read_nonblock).with(17, nil, exception: false).once.and_return("test data")
       expect(@socket.read_nonblock(17)).to eq("test data")
       expect(@socket).to be_open
     end
