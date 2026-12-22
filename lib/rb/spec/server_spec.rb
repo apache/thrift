@@ -1787,9 +1787,9 @@ describe "Server" do
       when :thread_pool then Thrift::ThreadPoolServer.new(@processor, transport, nil, nil, 1, logger: logger)
       when :nonblocking
         Thrift::NonblockingServer.new(@processor, transport, nil, nil, 1, logger).tap do |server|
-          io_manager = double("IOManager", ensure_closed: nil, error: nil)
+          io_manager = double("IOManager", spawn: nil, ensure_closed: nil, error: nil)
           allow(io_manager).to receive(:add_connection) { |socket| @served << socket }
-          allow(server).to receive(:start_io_manager).and_return(io_manager)
+          allow(Thrift::NonblockingServer::IOManager).to receive(:new).and_return(io_manager)
           allow(server).to receive(:select).and_return([[transport], nil, nil])
         end
       end
@@ -1915,9 +1915,9 @@ describe "Server" do
       it "lets NonblockingServer see an IO manager failure after accept raises #{error_class}" do
         failure = RuntimeError.new("IO manager failed")
         server = build_server(:nonblocking, ScriptedServerTransport.new([error_class]))
-        io_manager = double("IOManager", ensure_closed: nil)
+        io_manager = double("IOManager", spawn: nil, ensure_closed: nil)
         allow(io_manager).to receive(:error).and_return(nil, failure)
-        allow(server).to receive(:start_io_manager).and_return(io_manager)
+        allow(Thrift::NonblockingServer::IOManager).to receive(:new).and_return(io_manager)
         allow(server).to receive(:sleep)
 
         expect { Timeout.timeout(2) { server.serve } }.to raise_error(failure)

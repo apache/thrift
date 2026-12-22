@@ -42,7 +42,7 @@ module Thrift
 
     def serve
       @logger.info "Starting #{self}"
-      return unless listen { @io_manager = start_io_manager }
+      return unless listen { start_io_manager }
 
       begin
         accept_clients do |socket|
@@ -65,6 +65,9 @@ module Thrift
 
     def stop(timeout)
       @lock.synchronize { @io_manager }&.shutdown(timeout)
+    ensure
+      # Also when a Timeout around shutdown ends the wait for the running
+      # calls: serve returns only once the server transport is closed.
       close_server_transport
     end
 
@@ -81,12 +84,11 @@ module Thrift
     end
 
     def start_io_manager
-      iom = IOManager.new(
+      @io_manager = IOManager.new(
         @processor, @server_transport, @transport_factory, @protocol_factory, @num_threads, @logger,
         max_frame_size: @max_frame_size,
       )
-      iom.spawn
-      iom
+      @io_manager.spawn
     end
 
     class IOManager # :nodoc:
@@ -236,6 +238,7 @@ module Thrift
         # worker that takes a frame meanwhile discards it too.
         take_queued_frames.each { |fd| frame_done(fd, discarded: true) }
         @num_threads.times { @worker_queue.push [:shutdown] }
+        close_idle_connections
         join_worker_threads(@shutdown_timeout)
       ensure
         @shutdown_queue.push :shutdown
@@ -386,7 +389,7 @@ module Thrift
 
           @waiting_frames.delete fd
           @frames_in_progress.delete fd
-          if @ended_connections.key?(fd) || discarded
+          if @stopping || @ended_connections.key?(fd) || discarded
             # Closed before it is forgotten, so that a worker killed in between
             # leaves it where close_connections finds it.
             fd.close
@@ -441,6 +444,18 @@ module Thrift
           end
         rescue ThreadError
           # out of signals
+        end
+      end
+
+      # At shutdown, closes the connections that wait for a request, rather
+      # than once the running ones have replied. No frame starts any more, so
+      # a connection without a frame in progress gets no reply.
+      def close_idle_connections
+        @frames_lock.synchronize do
+          @connections.each do |fd|
+            fd.close unless @frames_in_progress.key?(fd)
+          rescue IOError, SystemCallError, TransportException
+          end
         end
       end
 

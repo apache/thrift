@@ -118,6 +118,37 @@ describe "NonblockingServer" do
     expect(Timeout.timeout(5) { server.shutdown(1) }).to be_nil
   end
 
+  # Interrupts the thread, as Timeout does, from another thread.
+  def interrupt(thread)
+    Thread.new { thread.raise Timeout::Error, "interrupted" }.join
+  end
+
+  def expect_stopped(threads)
+    threads.each { |thread| expect(thread.join(2)).to equal(thread) }
+  ensure
+    threads.each(&:kill)
+  end
+
+  it "stops its IO thread and workers when an interrupt lands in serve as it starts them" do
+    transport = Thrift::ServerSocket.new("localhost", 0)
+    server = Thrift::NonblockingServer.new(nil, transport, nil, nil, 1, Logger.new(nil))
+    started = Queue.new
+    allow_any_instance_of(Thrift::NonblockingServer::IOManager).to receive(:spawn).and_wrap_original do |spawn|
+      spawn.call
+      iom = spawn.receiver
+      Timeout.timeout(2) { sleep 0.01 until iom.instance_variable_get(:@worker_threads)&.size == 1 }
+      started << [iom.instance_variable_get(:@iom_thread), *iom.instance_variable_get(:@worker_threads)]
+      interrupt(Thread.current) # the thread running serve
+    end
+    serve = Thread.new do
+      Thread.current.report_on_exception = false
+      server.serve
+    end
+
+    expect { serve.join(5) }.to raise_error(Timeout::Error, "interrupted")
+    expect_stopped(Timeout.timeout(1) { started.pop })
+  end
+
   describe Thrift::NonblockingServer do
     before(:each) do
       @port = available_port
@@ -435,7 +466,7 @@ describe "NonblockingServer" do
         close: nil,
       )
       allow(server_transport).to receive(:accept).and_raise(error)
-      io_manager = double("IOManager", ensure_closed: nil, error: nil)
+      io_manager = double("IOManager", spawn: nil, ensure_closed: nil, error: nil)
       server = Thrift::NonblockingServer.new(
         double("processor"),
         server_transport,
@@ -444,7 +475,7 @@ describe "NonblockingServer" do
         1,
         Logger.new(IO::NULL),
       )
-      allow(server).to receive(:start_io_manager).and_return(io_manager)
+      allow(Thrift::NonblockingServer::IOManager).to receive(:new).and_return(io_manager)
       allow(server).to receive(:select).and_return([[server_transport], nil, nil])
 
       expect { server.serve }.to raise_error(error)
@@ -1469,6 +1500,59 @@ describe "NonblockingServer" do
       expect(Timeout.timeout(2) { client.read }).to eq("")
     ensure
       2.times { @release << true }
+    end
+
+    it "closes the connections waiting for a request before the running request replies" do
+      busy = connect
+      busy.write(frame("hold"))
+      Timeout.timeout(2) { @held.pop }
+      idle = Array.new(2) do
+        connect.tap do |client|
+          client.write(frame("ping"))
+          expect(Timeout.timeout(2) { client.read(8) }).to eq(frame("pong"))
+        end
+      end
+
+      shutdown_thread = @server.shutdown(0, false)
+      idle.each { |client| expect(Timeout.timeout(2) { client.read }).to eq("") }
+      expect(shutdown_thread).to be_alive # waiting for the held request
+
+      @release << true
+      expect(Timeout.timeout(2) { busy.read(8) }).to eq(frame("pong"))
+      expect(shutdown_thread.join(2)).to equal(shutdown_thread)
+      expect(@server_thread.join(2)).to equal(@server_thread)
+    ensure
+      @release << true
+    end
+
+    it "closes a connection once its running request replies while shutdown waits for another" do
+      connect.write(frame("hold"))
+      Timeout.timeout(2) { @held.pop }
+      client = connect
+      client.write(frame("gate"))
+      Timeout.timeout(2) { @gate_started.pop }
+
+      shutdown_thread = @server.shutdown(0, false)
+      Timeout.timeout(2) { sleep 0.01 until io_manager.instance_variable_get(:@shutdown_timeout) }
+      @gate << true
+
+      expect(Timeout.timeout(2) { client.read }).to eq(frame("pong"))
+      expect(shutdown_thread).to be_alive # waiting for the held request
+    ensure
+      @gate << true
+      @release << true
+    end
+
+    it "returns from serve when a timeout interrupts shutdown as it waits for a running request" do
+      busy = connect
+      busy.write(frame("hold"))
+      Timeout.timeout(2) { @held.pop }
+
+      expect { Timeout.timeout(0.2) { @server.shutdown } }.to raise_error(Timeout::Error)
+      expect(@server_thread.join(2)).to equal(@server_thread)
+      expect(Timeout.timeout(2) { busy.read }).to eq("") # the held request was cut off
+    ensure
+      @release << true
     end
 
     it "closes a connection it accepts while shutdown waits for a running request" do
