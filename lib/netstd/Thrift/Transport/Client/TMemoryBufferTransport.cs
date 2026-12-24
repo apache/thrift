@@ -28,6 +28,7 @@ namespace Thrift.Transport.Client
     public class TMemoryBufferTransport : TEndpointTransport, IAsyncCallIsolatedTransport
     {
         private bool IsDisposed;
+        private readonly bool _fixedCapacity;
         private byte[] Bytes;
         private int _bytesUsed;
 
@@ -35,6 +36,12 @@ namespace Thrift.Transport.Client
             : base(config)
         {
             Bytes = new byte[initialCapacity];  
+        }
+
+        internal TMemoryBufferTransport(TConfiguration config, int initialCapacity, bool fixedCapacity)
+            : this(config, initialCapacity)
+        {
+            _fixedCapacity = fixedCapacity;
         }
 
         public TMemoryBufferTransport(byte[] buf, TConfiguration config)
@@ -70,7 +77,12 @@ namespace Thrift.Transport.Client
                 return _bytesUsed;
             }
             set {
-                if ((Bytes.Length < value) || (Bytes.Length > (10 * value)))
+                if (_fixedCapacity)
+                {
+                    if (value < 0 || value > Bytes.Length)
+                        throw new ArgumentOutOfRangeException(nameof(value));
+                }
+                else if ((Bytes.Length < value) || (Bytes.Length > (10 * value)))
                     Array.Resize(ref Bytes, Math.Max(2048, (int)(value * 1.25)));
                 _bytesUsed = value;
             }
