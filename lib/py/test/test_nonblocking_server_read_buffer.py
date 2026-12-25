@@ -22,6 +22,7 @@
 #
 
 import os
+import socket
 import struct
 import sys
 import unittest
@@ -122,6 +123,25 @@ class ConnectionReadBufferTest(unittest.TestCase):
         conn.read()
         conn.read()
         self.assertEqual(conn.status, WAIT_LEN)
+        conn.read()
+
+        self.assertEqual(conn.status, WAIT_PROCESS)
+        self.assertEqual(read_message(conn.received.popleft()), (payload, b''))
+
+    def test_a_frame_is_collected_after_a_read_that_empties_the_socket(self):
+        # read() asks for 8192 bytes at a time and asks again when it gets
+        # that many. Here the second recv() finds nothing yet.
+        payload = b'z' * 10000
+        data = frame(payload)
+        ours, peer = socket.socketpair()
+        self.addCleanup(peer.close)
+        self.addCleanup(ours.close)
+        conn = Connection(ours, lambda: None)
+
+        peer.sendall(data[:8192])
+        conn.read()
+        self.assertEqual(conn.status, WAIT_MESSAGE)
+        peer.sendall(data[8192:])
         conn.read()
 
         self.assertEqual(conn.status, WAIT_PROCESS)

@@ -170,9 +170,9 @@ class Connection(object):
         while not done:
             try:
                 read = self.socket.recv(buf_size)
-            except (ssl.SSLWantReadError, ssl.SSLWantWriteError):
-                # Only part of a TLS record is here yet; the rest makes the
-                # socket readable again.
+            except (BlockingIOError, ssl.SSLWantReadError, ssl.SSLWantWriteError):
+                # Nothing more is here yet, or only part of a TLS record; the
+                # rest makes the socket readable again.
                 break
             rlen = len(read)
             done = rlen < buf_size
