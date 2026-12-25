@@ -54,6 +54,13 @@ class TSSLBase(object):
         _default_protocol = ssl.PROTOCOL_TLS_CLIENT if _has_ssl_context else \
             ssl.PROTOCOL_TLSv1
 
+    # PROTOCOL_TLS_CLIENT is for client sockets only: its context requires a
+    # peer certificate and a host name to match, and a server has neither.
+    if _default_protocol == getattr(ssl, 'PROTOCOL_TLS_CLIENT', None):
+        _default_server_protocol = ssl.PROTOCOL_TLS_SERVER
+    else:
+        _default_server_protocol = _default_protocol
+
     def _init_context(self, ssl_version):
         if self._has_ssl_context:
             self._context = ssl.SSLContext(ssl_version)
@@ -141,9 +148,16 @@ class TSSLBase(object):
                     'ssl_context is not available for this version of Python')
         else:
             self._custom_context = False
-            ssl_version = ssl_opts.pop('ssl_version', TSSLBase.SSL_VERSION)
+            default_version = TSSLBase.SSL_VERSION
+            if self._server_side and default_version == self._default_protocol:
+                default_version = self._default_server_protocol
+            ssl_version = ssl_opts.pop('ssl_version', default_version)
             self._init_context(ssl_version)
             self.cert_reqs = ssl_opts.pop('cert_reqs', ssl.CERT_REQUIRED)
+            if self._server_side and self._has_ssl_context:
+                # A server context starts with CERT_NONE. Apply cert_reqs now,
+                # so that the check for ca_certs below sees the requested value.
+                self._context.verify_mode = self.cert_reqs
             self.ca_certs = ssl_opts.pop('ca_certs', None)
             self.keyfile = ssl_opts.pop('keyfile', None)
             self.certfile = ssl_opts.pop('certfile', None)
