@@ -370,6 +370,31 @@ TEST_CASE("t_rb_generator formats multiline Ruby literals, calls, and field meta
     std::remove(thrift_path.c_str());
 }
 
+TEST_CASE("t_rb_generator renders container constants named as values", "[functional]")
+{
+    t_program program("test_named_containers.thrift", "test_named_containers");
+    parse_idl(program,
+              "const list<i32> NUMS = [1, 2]\n"
+              "const list<i32> MORE = NUMS\n"
+              "const set<string> TAGS = [\"a\"]\n"
+              "const map<string, i32> COUNTS = {\"x\": 3}\n"
+              "struct Item {\n"
+              "  1: list<i32> nums = NUMS\n"
+              "  2: set<string> tags = TAGS\n"
+              "  3: map<string, i32> counts = COUNTS\n"
+              "}\n");
+    std::unique_ptr<t_generator> gen(t_generator_registry::get_generator(&program, "rb", {}, ""));
+    REQUIRE(gen != nullptr);
+    gen->generate_program();
+
+    const string constants = read_file("gen-rb/test_named_containers_constants.rb");
+    REQUIRE_THAT(constants, Contains("MORE = [\n  1,\n  2,\n]"));
+    const string types = read_file("gen-rb/test_named_containers_types.rb");
+    REQUIRE_THAT(types, Contains("default: [\n        1,\n        2,\n      ],"));
+    REQUIRE_THAT(types, Contains("default: Set.new([\n        \"a\",\n      ]),"));
+    REQUIRE_THAT(types, Contains("default: {\n        \"x\" => 3,\n      },"));
+}
+
 TEST_CASE("t_rb_generator capitalizes a lowercase parent service in Client and Processor superclasses",
           "[functional]")
 {
