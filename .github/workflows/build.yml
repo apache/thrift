@@ -422,7 +422,8 @@ jobs:
 
       - name: Run configure
         run: |
-          ./configure $(echo $CONFIG_ARGS_FOR_LIBS | sed 's/without-java/with-java/' | sed 's/without-kotlin/with-kotlin/')
+          ./configure $(echo $CONFIG_ARGS_FOR_LIBS | sed 's/without-java/with-java/' | sed 's/without-kotlin/with-kotlin/') \
+            JAVA_PREFIX=/opt/thrift-java
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -437,9 +438,47 @@ jobs:
       - name: Run make for java
         run: make -C lib/java
 
-      # this will invoke publishToMavenLocal and install locally
-      - name: Run make install for java
-        run: make -C lib/java install
+      # This publishes to the local Maven repository and copies the jars to
+      # JAVA_PREFIX, set above so that it is used as given. Install under a
+      # DESTDIR, check that the jar arrived there, that installing again replaces
+      # another version, and that uninstall removes every jar. Neither may touch
+      # a jar that make install did not copy.
+      - name: Run make install and uninstall for java
+        run: |
+          dir="$RUNNER_TEMP/java-install/opt/thrift-java"
+          make -C lib/java install DESTDIR="$RUNNER_TEMP/java-install"
+          ls -l "$dir"/libthrift-*.jar
+          jar=$(basename "$dir"/libthrift-*.jar)
+          make -C lib/java install DESTDIR="$RUNNER_TEMP/java-install"
+          gradle -p lib/java installDist -Prelease=true -Pinstall.path="$dir" \
+            -Pthrift.version=0.0.1 --console=plain
+          test -e "$dir/libthrift-0.0.1.jar"
+          test ! -e "$dir/$jar"
+          make -C lib/java install DESTDIR="$RUNNER_TEMP/java-install"
+          test -e "$dir/$jar"
+          test ! -e "$dir/libthrift-0.0.1.jar"
+          make -C lib/java uninstall DESTDIR="$RUNNER_TEMP/java-install"
+          if ls "$dir"/*.jar 2>/dev/null; then
+            echo "make uninstall left jars in $dir"
+            exit 1
+          fi
+          printf 'foreign jar' > "$dir/$jar"
+          make -C lib/java uninstall DESTDIR="$RUNNER_TEMP/java-install"
+          test "$(cat "$dir/$jar")" = 'foreign jar'
+          if make -C lib/java install DESTDIR="$RUNNER_TEMP/java-install"; then
+            echo "make install overwrote a pre-existing jar"
+            exit 1
+          fi
+          test "$(cat "$dir/$jar")" = 'foreign jar'
+          rm "$dir/$jar"
+          make -C lib/java install DESTDIR="$RUNNER_TEMP/java-install"
+          printf 'modified jar' > "$dir/$jar"
+          sha256sum "$dir"/*.jar > "$RUNNER_TEMP/installed-jars.sha256"
+          if make -C lib/java uninstall DESTDIR="$RUNNER_TEMP/java-install"; then
+            echo "make uninstall accepted a modified jar"
+            exit 1
+          fi
+          sha256sum -c "$RUNNER_TEMP/installed-jars.sha256"
 
       - name: Upload java libthrift artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

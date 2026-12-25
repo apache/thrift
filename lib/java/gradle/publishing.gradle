@@ -20,14 +20,135 @@
 // Following Gradle best practices to keep build logic organized
 
 // ----------------------------------------------------------------------------
-// Installation subtasks, not used currently, we use "make install/fast"
-task installDist(type: Copy, group: 'Install') {
+// Installation subtasks. "make install" runs installDist and "make uninstall"
+// runs uninstallDist, with install.path set to $(DESTDIR)$(JAVA_PREFIX);
+// installJavadoc is not used currently.
+//
+// The directory holds one Thrift installation. A manifest in it lists the jars
+// installDist copied and their digests, in the format of sha256sum, so that the
+// next install can replace them, uninstall works from another checkout, and
+// neither touches a jar that came from somewhere else or was changed since.
+def installManifest = {
+    file(installPath).toPath().resolve('.libthrift-java.installed')
+}
+def jarExists = { path ->
+    java.nio.file.Files.exists(path, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+}
+def jarDigest = { path ->
+    java.security.MessageDigest.getInstance('SHA-256').digest(
+        java.nio.file.Files.readAllBytes(path)).encodeHex().toString()
+}
+def hasDigest = { path, digest ->
+    java.nio.file.Files.isRegularFile(path, java.nio.file.LinkOption.NOFOLLOW_LINKS) &&
+        jarDigest(path) == digest
+}
+def readInstalledJars = { manifest ->
+    def entries = new TreeMap()
+    if (jarExists(manifest)) {
+        if (!java.nio.file.Files.isRegularFile(manifest, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            throw new GradleException("Invalid installation manifest: $manifest")
+        }
+        manifest.toFile().eachLine('UTF-8') { line ->
+            def entry = (line =~ /([0-9a-f]{64})  ([^\\\/]+\.jar)/)
+            if (!entry.matches()) {
+                throw new GradleException("Invalid entry in installation manifest: $line")
+            }
+            entries[entry.group(2)] = entry.group(1)
+        }
+    }
+    entries
+}
+// Every file is written under this name first and then renamed, so that an
+// interrupted install leaves no partial jar or manifest under its final name.
+def temporaryFile = { directory ->
+    directory.resolve('.libthrift-java.tmp')
+}
+def moveIntoPlace = { temporary, target ->
+    java.nio.file.Files.move(temporary, target,
+        java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+        java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+}
+def saveInstalledJars = { manifest, entries ->
+    def temporary = temporaryFile(manifest.parent)
+    temporary.toFile().setText(entries.collect { name, digest -> "$digest  $name\n" }.join(), 'UTF-8')
+    moveIntoPlace(temporary, manifest)
+}
+
+task installDist(group: 'Install', dependsOn: jar) {
     description = "Copy Thrift JAR and dependencies into $installPath location"
 
-    destinationDir = file(installPath)
+    doLast {
+        def manifest = installManifest()
+        def destination = manifest.parent
+        if (!java.nio.file.Files.isDirectory(destination)) {
+            java.nio.file.Files.createDirectories(destination)
+        }
+        def installed = readInstalledJars(manifest)
+        def sources = [:]
+        ([jar.archiveFile.get().asFile] + configurations.runtimeClasspath.files).each { source ->
+            if (sources.put(source.name, source.toPath()) != null) {
+                throw new GradleException("Duplicate installation filename: ${source.name}")
+            }
+        }
+        def digests = sources.collectEntries { name, source -> [name, jarDigest(source)] }
 
-    from jar
-    from configurations.implementation
+        // A jar of an earlier install may be replaced while it is unchanged. Any
+        // other jar has to be the very file this install would copy.
+        def checkJar = { name ->
+            def target = destination.resolve(name)
+            if (jarExists(target) && !hasDigest(target, installed[name] ?: digests[name])) {
+                throw new GradleException("Refusing to replace $target: " +
+                    "it was not installed by this build or has been modified")
+            }
+            target
+        }
+        // Check the whole set before changing anything.
+        def recorded = installed.keySet().toList()
+        (recorded + sources.keySet()).each { name -> checkJar(name) }
+
+        recorded.each { name ->
+            def target = checkJar(name)
+            if (installed[name] != digests[name]) {
+                java.nio.file.Files.deleteIfExists(target)
+                installed.remove(name)
+                saveInstalledJars(manifest, installed)
+            }
+        }
+        // Record a jar before copying it: a recorded jar that is missing is copied
+        // by the next install, but an unrecorded one would never be removed.
+        def missing = sources.findAll { name, source -> !jarExists(checkJar(name)) }
+        missing.each { name, source -> installed[name] = digests[name] }
+        saveInstalledJars(manifest, installed)
+        missing.each { name, source ->
+            def temporary = temporaryFile(destination)
+            java.nio.file.Files.copy(source, temporary,
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            moveIntoPlace(temporary, checkJar(name))
+        }
+    }
+}
+
+task uninstallDist(group: 'Install') {
+    description = "Delete the files installDist copied into $installPath"
+
+    doLast {
+        def manifest = installManifest()
+        def installed = readInstalledJars(manifest)
+        def checkJar = { name ->
+            def target = manifest.parent.resolve(name)
+            if (jarExists(target) && !hasDigest(target, installed[name])) {
+                throw new GradleException("Refusing to delete modified jar $target")
+            }
+            target
+        }
+        // Check the whole installation before deleting any jar, then recheck
+        // each file in case it changed during the first pass.
+        def names = installed.keySet()
+        names.each { name -> checkJar(name) }
+        names.each { name -> java.nio.file.Files.deleteIfExists(checkJar(name)) }
+        java.nio.file.Files.deleteIfExists(temporaryFile(manifest.parent))
+        java.nio.file.Files.deleteIfExists(manifest)
+    }
 }
 
 task installJavadoc(type: Copy, group: 'Install', dependsOn: javadoc) {
