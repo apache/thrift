@@ -789,7 +789,28 @@ PyObject* ProtocolBase<Impl>::decodeValue(TType type, PyObject* typeargs) {
     if (!impl()->readI32(v)) {
       return nullptr;
     }
-    return PyInt_FromLong(v);
+    if (typeargs == nullptr || typeargs == Py_None) {
+      return PyInt_FromLong(v);
+    }
+    ScopedPyObject value(PyInt_FromLong(v));
+    if (!value) {
+      return nullptr;
+    }
+    // Look the member up first, as Enum.__new__ does; calling the class is much slower.
+    ScopedPyObject members(PyObject_GetAttr(typeargs, INTERN_STRING(_value2member_map_)));
+    if (members && PyDict_Check(members.get())) {
+      PyObject* member = PyDict_GetItemWithError(members.get(), value.get());
+      if (member) {
+        Py_INCREF(member);
+        return member;
+      }
+      if (PyErr_Occurred()) {
+        return nullptr;
+      }
+    } else {
+      PyErr_Clear();
+    }
+    return PyObject_CallFunctionObjArgs(typeargs, value.get(), nullptr);
   }
 
   case T_I64: {

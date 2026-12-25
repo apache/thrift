@@ -45,8 +45,11 @@ def serialization_deserialization_struct_enum_test():
     assert test_obj.param3 == test_obj2.param3
 
 
-def serialization_deserialization_struct_enum_as_string_test():
-    test_obj = TestStruct(param1="test_string", param2=TestEnum.TestEnum1.name, param3=SharedEnum.SharedEnum1.name)
+def serialization_deserialization_struct_enum_as_int_test():
+    test_obj = TestStruct(param1="test_string", param2=TestEnum.TestEnum1.value,
+                          param3=SharedEnum.SharedEnum1.value)
+    assert test_obj.param2 is TestEnum.TestEnum1
+    assert test_obj.param3 is SharedEnum.SharedEnum1
     test_obj_serialized = serialize(test_obj)
     test_obj2 = deserialize(TestStruct(), test_obj_serialized)
     assert test_obj.param1 == test_obj2.param1
@@ -54,8 +57,11 @@ def serialization_deserialization_struct_enum_as_string_test():
     assert test_obj.param3 == test_obj2.param3
 
 
-def serialization_deserialization_exception_enum_as_string_test():
-    test_obj = TestException(whatOp=0, why=SharedEnum.SharedEnum0.name, who=TestEnum.TestEnum0.name)
+def serialization_deserialization_exception_enum_as_int_test():
+    test_obj = TestException(whatOp=0, why=SharedEnum.SharedEnum0.value,
+                             who=TestEnum.TestEnum0.value)
+    assert test_obj.why is SharedEnum.SharedEnum0
+    assert test_obj.who is TestEnum.TestEnum0
     test_obj_serialized = serialize(test_obj)
     test_obj2 = deserialize_immutable(TestException, test_obj_serialized)
     assert test_obj.whatOp == test_obj2.whatOp
@@ -79,6 +85,6 @@ if __name__ == "__main__":
     else:
         from test5.ttypes import TestEnum, TestStruct, TestException
     serialization_deserialization_struct_enum_test()
-    serialization_deserialization_struct_enum_as_string_test()
-    serialization_deserialization_exception_enum_as_string_test()
+    serialization_deserialization_struct_enum_as_int_test()
+    serialization_deserialization_exception_enum_as_int_test()
     serialization_deserialization_exception_enum_test()
