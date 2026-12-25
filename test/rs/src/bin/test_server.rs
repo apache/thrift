@@ -244,7 +244,7 @@ impl ThriftTestSyncHandler for ThriftTestSyncHandlerImpl {
     }
 
     fn handle_test_binary(&self, thing: Vec<u8>) -> thrift::Result<Vec<u8>> {
-        info!("testBinary({:?})", thing);
+        info!("testBinary({} bytes)", thing.len());
         Ok(thing)
     }
 
