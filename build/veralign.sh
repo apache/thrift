@@ -87,6 +87,7 @@ FILES[lib/rs/Cargo.toml]=simpleReplace
 FILES[lib/st/package.xml]=simpleReplace
 FILES[lib/ts/package-lock.json]=npmlockReplace
 FILES[lib/ts/package.json]=jsonReplace
+FILES[lib/zig/build.zig.zon]=simpleReplace
 FILES[package-lock.json]=npmlockReplace
 FILES[package.json]=jsonReplace
 FILES[sonar-project.properties]=simpleReplace
