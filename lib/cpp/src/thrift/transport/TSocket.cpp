@@ -727,9 +727,20 @@ void TSocket::setPath(std::string path) {
 void TSocket::setLinger(bool on, int linger) {
   lingerOn_ = on;
   lingerVal_ = linger;
-  if (socket_ == THRIFT_INVALID_SOCKET) {
+  // Linger does not apply to domain sockets, and WSL rejects it (THRIFT-5374).
+  if (socket_ == THRIFT_INVALID_SOCKET || isUnixDomainSocket()) {
     return;
   }
+
+#ifdef AF_UNIX
+  // A socket constructed from an existing descriptor may have no path.
+  sockaddr_storage addr;
+  socklen_t len = sizeof(addr);
+  if (::getsockname(socket_, reinterpret_cast<sockaddr*>(&addr), &len) == 0
+      && addr.ss_family == AF_UNIX) {
+    return;
+  }
+#endif
 
 #ifndef _WIN32
   struct linger l = {(lingerOn_ ? 1 : 0), lingerVal_};
