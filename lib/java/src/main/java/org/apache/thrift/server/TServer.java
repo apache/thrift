@@ -24,6 +24,8 @@ import org.apache.thrift.TProcessorFactory;
 import org.apache.thrift.protocol.TBinaryProtocol;
 import org.apache.thrift.protocol.TProtocolFactory;
 import org.apache.thrift.transport.TServerTransport;
+import org.apache.thrift.transport.TSocket;
+import org.apache.thrift.transport.TTransport;
 import org.apache.thrift.transport.TTransportFactory;
 
 /** Generic interface for a Thrift server. */
@@ -123,6 +125,24 @@ public abstract class TServer {
     outputTransportFactory_ = args.outputTransportFactory;
     inputProtocolFactory_ = args.inputProtocolFactory;
     outputProtocolFactory_ = args.outputProtocolFactory;
+  }
+
+  static void closeClientTransports(TTransport client, TTransport input, TTransport output) {
+    if (client instanceof TSocket && input != null && output != null && input != output) {
+      // Finish the reply before closing the other wrapper on the same socket.
+      try {
+        output.close();
+      } finally {
+        input.close();
+      }
+      return;
+    }
+    if (input != null) {
+      input.close();
+    }
+    if (output != null) {
+      output.close();
+    }
   }
 
   /** The run method fires up the server and gets things going. */
