@@ -146,6 +146,11 @@ public class TSimpleJSONProtocol extends TProtocol {
   }
 
   @Override
+  public void reset() {
+    resetWriteContext();
+  }
+
+  @Override
   public void writeMessageBegin(TMessage message) throws TException {
     resetWriteContext(); // THRIFT-3743
     trans_.write(LBRACKET);
