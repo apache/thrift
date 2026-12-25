@@ -32,6 +32,7 @@ import org.apache.thrift.TConfiguration;
 public class TZlibTransport extends TIOStreamTransport {
 
   private TTransport transport_ = null;
+  private final int compressionLevel_;
 
   public static class Factory extends TTransportFactory {
     public Factory() {}
@@ -63,10 +64,15 @@ public class TZlibTransport extends TIOStreamTransport {
             ? new TConfiguration()
             : transport.getConfiguration());
     transport_ = transport;
+    compressionLevel_ = compressionLevel;
+    createStreams();
+  }
+
+  private void createStreams() {
     inputStream_ = new InflaterInputStream(new TTransportInputStream(transport_), new Inflater());
     outputStream_ =
         new DeflaterOutputStream(
-            new TTransportOutputStream(transport_), new Deflater(compressionLevel, false), true);
+            new TTransportOutputStream(transport_), new Deflater(compressionLevel_, false), true);
   }
 
   @Override
@@ -81,12 +87,15 @@ public class TZlibTransport extends TIOStreamTransport {
 
   @Override
   public boolean isOpen() {
-    return transport_.isOpen();
+    return transport_.isOpen() && inputStream_ != null && outputStream_ != null;
   }
 
   @Override
   public void open() throws TTransportException {
     transport_.open();
+    if (inputStream_ == null || outputStream_ == null) {
+      createStreams();
+    }
   }
 
   @Override
