@@ -78,6 +78,8 @@ EXTRA_DIST = \
 	Directory.Build.props \
 	Benchmarks/Thrift.Benchmarks \
 	Tests/codegen/run-NetStd-Codegen-Tests.ps1 \
+	Tests/codegen/UnionAttribute.cs \
+	Tests/codegen/native_union_compile_test.py \
 	Tests/Thrift.IntegrationTests/Protocols \
 	Tests/Thrift.IntegrationTests/Thrift.IntegrationTests.csproj \
 	Tests/Thrift.Compile.Tests \

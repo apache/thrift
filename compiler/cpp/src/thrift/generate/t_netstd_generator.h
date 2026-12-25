@@ -94,6 +94,8 @@ public:
   void generate_netstd_union(t_struct* tunion);
   void generate_netstd_struct_definition(ostream& out, t_struct* tstruct, bool is_xception = false, bool in_class = false, bool is_result = false);
   void generate_netstd_union_definition(ostream& out, t_struct* tunion);
+  void generate_native_union_definition(ostream& out, t_struct* tunion);
+  void generate_native_union_reader(ostream& out, t_struct* tunion);
   void generate_netstd_union_class(ostream& out, t_struct* tunion, t_field* tfield);
   void generate_netstd_wcffault(ostream& out, t_struct* tstruct);
   void generate_netstd_deepcopy_method(ostream& out, t_struct* tstruct, std::string sharp_struct_name);
@@ -175,6 +177,17 @@ protected:
 
 
 private:
+  enum class union_representation { struct_like, legacy, typed, tagged };
+  union_representation native_union_ = union_representation::struct_like;
+  bool native_union_scope_ = false;
+  union_representation union_representation_of(t_struct* tunion) const;
+  bool uses_union_factory(t_type* type) const;
+  bool is_native_union(t_type* type) const;
+  void validate_native_union(t_struct* tunion);
+  string native_case_name(t_field* field);
+  string native_type_name(t_type* type);
+  string union_const_expression(ostream& out, t_struct* tunion, t_const_value* value);
+
   string namespace_name_;
   string namespace_dir_;
 
