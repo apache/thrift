@@ -42,34 +42,18 @@ The AI **must** actively enforce and monitor ASF licensing policy:
 
 ## 2. Issue Tracking
 
-| Type | Tracker | Notes |
-|---|---|---|
-| Significant changes | [Apache JIRA — THRIFT project](https://issues.apache.org/jira/browse/THRIFT) | Required for all non-trivial PRs |
-| Minor / quick fixes | GitHub Issues | Typos, trivial compiler warnings, etc. |
-
-**JIRA integration with GitHub**: Including a JIRA ticket identifier at the start of a PR title automatically creates a link from JIRA to the PR.
-
-- PR title format: `THRIFT-9999: Short description of the change`
-- Commit message format (required for code changes):
-  ```
-  THRIFT-9999: Short description of the change
-  Client: cpp,py,java   (comma-separated list of affected languages)
-  ```
-
-Example: [THRIFT-5929](https://issues.apache.org/jira/projects/THRIFT/issues/THRIFT-5929) → [PR #3350](https://github.com/apache/thrift/pull/3350).
+Follow the [Jira requirements](CONTRIBUTING.md#github-pull-requests).
+GitHub Issues can track trivial fixes. Starting the PR title with the Jira key
+links the ticket to the PR, as in [THRIFT-5929](https://issues.apache.org/jira/browse/THRIFT-5929)
+and [#3350](https://github.com/apache/thrift/pull/3350).
 
 ---
 
 ## 3. Pull Request Requirements
 
-Follow [`CONTRIBUTING.md`](CONTRIBUTING.md) in full. Key points:
-
-- One commit per issue (squash before submitting).
-- All significant changes need a JIRA ticket.
-- Provide tests for every submitted change.
-- Verify coding standards: `make style`.
-- Branch name convention: use the JIRA ticket ID, e.g. `THRIFT-9999`.
-- PRs go from your fork branch → `apache:master`.
+Follow the [contribution guide](CONTRIBUTING.md#github-pull-requests) for branch,
+commit and PR conventions. Fill in the [PR template](.github/pull_request_template.md)
+and run through the checklist in section 8 before pushing.
 
 ---
 
@@ -77,7 +61,8 @@ Follow [`CONTRIBUTING.md`](CONTRIBUTING.md) in full. Key points:
 
 Per [`CONTRIBUTING.md § AI generated content`](CONTRIBUTING.md#ai-generated-content) and the [ASF Generative Tooling Guidance](https://www.apache.org/legal/generative-tooling.html):
 
-- **Always** label AI-assisted commits and PRs. Use one or both of:
+- **Always** label AI-assisted commits with one or both of these trailers, and name the
+  tool and version in the PR description:
   ```
   Co-Authored-By: <AI tool name and version>
   Generated-by: <AI tool name and version>
@@ -172,8 +157,8 @@ authentication, serialization bounds, or anything flagged by the project's secur
     own. When a review round adds anything but prose, drop the marker as you amend.
   - GitHub also matches the marker when it is quoted. A commit that is not prose-only must not
     contain it, or GitHub's variants `[ci skip]`, `[no ci]`, `[skip actions]` and
-    `[actions skip]`, anywhere in its message. A squash message built from a PR description
-    picks it up from the checklist in the PR template.
+    `[actions skip]`, anywhere in its message, and the PR description must not contain it
+    either: a squash message can be built from the description.
   - The marker also stops the tool-internal links check (§4) from running, so check the commit
     message (`git log --format=%B`) and the PR text yourself before pushing.
 
@@ -183,15 +168,17 @@ authentication, serialization bounds, or anything flagged by the project's secur
 
 - [ ] License of any new dependency checked against [ASF Category A/X list](https://www.apache.org/legal/resolved.html)
 - [ ] `LICENSE` and/or `NOTICE` updated if third-party attribution is required
-- [ ] JIRA ticket exists (unless truly trivial)
+- [ ] JIRA ticket exists where required and the `Jira:` line of the PR description is completed
 - [ ] PR title starts with `THRIFT-NNNN:` (if ticket exists)
-- [ ] Commit message includes affected `Client:` languages
+- [ ] Commit message includes affected `Client:` languages for code changes
+- [ ] The PR description says how the change was verified
 - [ ] Single squashed commit
-- [ ] Prose-only change: `[skip ci]` ends the commit subject and the PR title; any other change: no such marker anywhere in the commit message
+- [ ] Prose-only change: `[skip ci]` ends the commit subject and the PR title; any other change: no such marker anywhere in the commit message or the PR description
 - [ ] Tests added or updated, and seen running in a CI job
 - [ ] Generator change: output diff for `test/ThriftTest.thrift` (`test/v0.16/ThriftTest.thrift` for c_glib, perl, erl, dart) explained; tutorials updated where signatures changed
 - [ ] `make style` passes
-- [ ] AI authorship labelled with `Co-Authored-By:` / `Generated-by:` where applicable
+- [ ] AI authorship labelled with `Co-Authored-By:` / `Generated-by:` where applicable, and the
+      PR description names the tool and version or says no AI was used
 - [ ] No tool-internal or AI session URLs anywhere in the commit message or PR text
 - [ ] Security-sensitive changes use neutral commit/PR language (no public vulnerability details)
 - [ ] Changes touching transport limits / TLS / auth cross-checked against `doc/thrift-threat-model.md`
