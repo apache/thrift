@@ -690,6 +690,11 @@ dnl of the POSIX Real-Time Extensions.  This seems necessary on Linux,
 dnl and we haven't yet found a system where this is a problem.
 AC_CHECK_LIB(rt, clock_gettime)
 AC_CHECK_LIB(socket, setsockopt)
+save_LIBS="$LIBS"
+AC_SEARCH_LIBS([dlsym], [dl], [AS_IF([test "x$ac_cv_search_dlsym" != "xnone required"],
+  [DL_LIBS="$ac_cv_search_dlsym"])])
+LIBS="$save_LIBS"
+AC_SUBST([DL_LIBS])
 
 AC_TYPE_INT16_T
 AC_TYPE_INT32_T

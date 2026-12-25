@@ -148,6 +148,7 @@ UnitTests_SOURCES = \
 	TypedefTest.cpp \
 	TOutputTest.cpp \
 	TServerSocketTest.cpp \
+	TSocketPeerHostTest.cpp \
 	TServerTransportTest.cpp \
 	TestThread.h \
 	TTransportCheckThrow.h \
@@ -161,6 +162,7 @@ UnitTests_SOURCES = \
 	PeekProcessorTest.cpp
 
 UnitTests_LDADD = \
+  $(DL_LIBS) \
   libtestgencpp.la \
   $(top_builddir)/lib/cpp/libthriftz.la \
   libboosttestframework.la \
