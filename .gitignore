@@ -316,10 +316,13 @@ SKILL.md
 /lib/rs/target/
 /lib/rs/Cargo.lock
 /lib/rs/test/Cargo.lock
+/lib/rs/test/no_server/Cargo.lock
 /lib/rs/test/target/
 /lib/rs/test/bin/
 /lib/rs/test/src/base_one.rs
 /lib/rs/test/src/base_two.rs
+/lib/rs/test/src/defaults_test.rs
+/lib/rs/test/src/error_name_test.rs
 /lib/rs/test/src/midlayer.rs
 /lib/rs/test/src/recursive.rs
 /lib/rs/test/src/ultimate.rs

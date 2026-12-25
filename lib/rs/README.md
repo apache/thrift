@@ -33,6 +33,82 @@ types and services by writing their own code on top.
 Add `thrift = "x.y.z"` to your `Cargo.toml`, where `x.y.z` is the version of the
 Thrift compiler you're using.
 
+### Cargo features
+
+| Feature   | Default | Description |
+|-----------|---------|-------------|
+| `server`  | yes     | `TServer` and the multiplexed processor |
+| `rustls`  | no      | TLS channels, see [TLS](#tls) |
+| `json`    | no      | The JSON protocol, see [JSON protocol](#json-protocol) |
+
+### JSON protocol
+
+`TJsonInputProtocol` and `TJsonOutputProtocol` implement the Thrift JSON
+protocol (`TJSONProtocol` in the other Thrift libraries) and are available
+through the optional `json` feature:
+
+```toml
+[dependencies]
+thrift = { version = "x.y.z", features = ["json"] }
+```
+
+It reads and writes the same JSON as the C++ and Java libraries, except that
+doubles are written in their shortest form, which they read as the same value.
+Structs are JSON objects keyed by field id, for example
+`{"1":{"i32":5},"2":{"str":"x"}}`.
+The reader does not accept whitespace between tokens, like the other libraries.
+
+A single struct can be written and read on its own, without a message around
+it, to exchange values with other JSON protocol users:
+
+```rust,ignore
+use thrift::protocol::{TJsonInputProtocol, TJsonOutputProtocol, TSerializable};
+
+let mut buf = Vec::new();
+value.write_to_out_protocol(&mut TJsonOutputProtocol::new(&mut buf))?;
+
+let read = MyStruct::read_from_in_protocol(&mut TJsonInputProtocol::new(&buf[..]))?;
+```
+
+### Default values
+
+Generated enums implement `Default` as `0`, like the C++, Go and C# libraries,
+also when the IDL does not define `0`. Generated structs and exceptions implement `Default`,
+unless a required field is a union, or a struct that has no `Default` itself,
+or a field has an IDL default value of a struct or UUID type:
+
+* fields with an IDL default value get it, like in the other libraries:
+  `1: required i32 count = 5` is `5`, and `2: i32 retries = 3` and
+  `3: optional i32 limit = 9`, which are `Option`s, are `Some(3)` and `Some(9)`
+* other `optional` fields and fields without `required` or `optional` are `None`
+* other `required` fields get the default value of their type: `0`, `false`,
+  empty strings, binaries and containers, the default of an enum, and so on
+
+A field with an IDL default value that is missing in a message that is read
+also gets that value, like in the other libraries.
+
+This makes struct update syntax available for structs with many fields:
+
+```rust,ignore
+let envelope = Envelope {
+    kind: EnvelopeKind::ORDER,
+    id,
+    order: Some(order),
+    ..Default::default()
+};
+```
+
+A required field that is left at its default is still written, with that
+value, like the C++ and Java libraries do for a default-constructed struct.
+
+### Enum names
+
+Generated enums are open: they hold any `i32`, so values from newer peers
+round-trip. `variant_name()` returns the name of a value as written in the IDL,
+or `None` for a value the IDL does not define. `Display` writes the same name,
+or the number for an undefined value, like the C++ library. `Debug` stays
+`Status(2)`. A value the IDL defines more than once gets its first name.
+
 ### TLS
 
 TLS client and server channels are available through the optional `rustls`
@@ -75,6 +151,15 @@ Breaking changes are minimized. When they are made they will be outlined below w
 * The TLS example above now uses rustls's `aws_lc_rs` provider, which prefers post-quantum key exchange
   (X25519MLKEM768); rustls 0.23.48 deprecates the `ring` provider, which has none. Existing configurations keep
   working. aws-lc-rs needs a C compiler; see its [requirements](https://aws.github.io/aws-lc-rs/requirements/).
+* **[THRIFT-5365]** - Generated enums and structs implement `Default`, see [Default values](#default-values),
+  and generated enums implement `Display`, see [Enum names](#enum-names). Code that implements `Default` or
+  `Display` for a generated type no longer builds (`conflicting implementations`); remove that implementation.
+* **[THRIFT-5365]** - Generated `double` constants hold the value written in the IDL.
+  Before, they had six significant digits (`3.141592653589793` was `3.14159`) and an integer literal
+  (`const double WHOLE = 5`) was `0`.
+* **[THRIFT-5365]** - A field without `required` that has an IDL default value and is missing in a message
+  that is read now gets that value, like in the other libraries: `1: i32 count = 5` reads as `Some(5)`, it was
+  `Some(0)`, and `2: optional i32 limit = 9` reads as `Some(9)`, it was `None`.
 
 ##### Thrift 0.15.0
 
