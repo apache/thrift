@@ -22,6 +22,9 @@
 
 #include <algorithm>
 #include <cerrno>
+#ifdef __linux__
+#include <sys/socket.h>
+#endif
 
 #include <thrift/transport/PlatformSocket.h>
 
@@ -32,7 +35,9 @@ namespace detail {
 
 // accept() error classes for TServerSocket. Installed, but no compatibility promise.
 
-// Failure of this connection only; the listening socket is fine. Linux: see accept(2) NOTES.
+// Failure of this connection only; the listening socket is fine. Linux: see accept(2),
+// RETURN VALUE, "Error handling".
+// EOPNOTSUPP also depends on the socket. See isAcceptConnectionError below.
 inline bool isConnectionError(int err) {
   switch (err) {
   case THRIFT_EINTR:
@@ -56,13 +61,27 @@ inline bool isConnectionError(int err) {
   case EHOSTDOWN:
   case ENONET:
   case ENOPROTOOPT:
-  case EOPNOTSUPP:
 #endif
 #endif
     return true;
   default:
     return false;
   }
+}
+
+inline bool isAcceptConnectionError(int err, THRIFT_SOCKET socket) {
+#ifdef __linux__
+  // Linux can report a pending network error on a listener. A datagram socket
+  // supplied by the caller stays readable and fails every accept() instead.
+  if (err == EOPNOTSUPP) {
+    int type = 0;
+    socklen_t size = sizeof(type);
+    return ::getsockopt(socket, SOL_SOCKET, SO_TYPE, &type, &size) == 0 && type == SOCK_STREAM;
+  }
+#else
+  (void)socket;
+#endif
+  return isConnectionError(err);
 }
 
 // Out of descriptors or memory; transient, so retry after a backoff.

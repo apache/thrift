@@ -30,6 +30,11 @@
 #include "TTransportCheckThrow.h"
 #include <iostream>
 #include <cerrno>
+#ifndef _WIN32
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
 #if !defined(_WIN32) && defined(HAVE_SYS_RESOURCE_H)
 #include <fcntl.h>
 #include <sys/resource.h>
@@ -120,20 +125,60 @@ BOOST_AUTO_TEST_CASE(test_accept_error_classes) {
   BOOST_CHECK(isConnectionError(EHOSTDOWN));
   BOOST_CHECK(isConnectionError(ENONET));
   BOOST_CHECK(isConnectionError(ENOPROTOOPT));
-  BOOST_CHECK(isConnectionError(EOPNOTSUPP));
 #endif
   // accept() backs off and retries on these.
   BOOST_CHECK(isResourceExhaustion(EMFILE));
   BOOST_CHECK(isResourceExhaustion(ENFILE));
   BOOST_CHECK(isResourceExhaustion(ENOBUFS));
   BOOST_CHECK(isResourceExhaustion(ENOMEM));
-  // accept() throws on anything else, such as a listening socket that is no longer valid.
+  // accept() throws on anything else: a listening socket that is invalid, or not a stream socket.
   BOOST_CHECK(!isConnectionError(EBADF));
   BOOST_CHECK(!isResourceExhaustion(EBADF));
   BOOST_CHECK(!isConnectionError(EINVAL));
   BOOST_CHECK(!isResourceExhaustion(EINVAL));
+#ifdef __linux__
+  using apache::thrift::transport::detail::isAcceptConnectionError;
+  TServerSocket listener("localhost", 0);
+  listener.listen();
+  BOOST_CHECK(isAcceptConnectionError(EOPNOTSUPP, listener.getSocketFD()));
+  int datagram = ::socket(AF_INET, SOCK_DGRAM, 0);
+  BOOST_REQUIRE(datagram >= 0);
+  BOOST_CHECK(!isAcceptConnectionError(EOPNOTSUPP, datagram));
+  ::close(datagram);
+#else
+  BOOST_CHECK(!isConnectionError(EOPNOTSUPP));
+#endif
+  BOOST_CHECK(!isResourceExhaustion(EOPNOTSUPP));
 #endif
 }
+
+#ifndef _WIN32
+BOOST_AUTO_TEST_CASE(test_accept_throws_on_datagram_socket) {
+  // A caller can hand over any bound descriptor. The queued datagram keeps this one readable.
+  int datagram = ::socket(AF_INET, SOCK_DGRAM, 0);
+  BOOST_REQUIRE(datagram >= 0);
+  sockaddr_in address = {};
+  address.sin_family = AF_INET;
+  address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  socklen_t length = sizeof(address);
+  auto* generic = reinterpret_cast<sockaddr*>(&address);
+  BOOST_REQUIRE_EQUAL(0, ::bind(datagram, generic, length));
+  BOOST_REQUIRE_EQUAL(0, ::getsockname(datagram, generic, &length));
+  BOOST_REQUIRE_EQUAL(1, ::sendto(datagram, "x", 1, 0, generic, length));
+
+  TServerSocket server(datagram, apache::thrift::transport::SocketType::INET);
+  server.listen();
+  // Ends a retry loop with INTERRUPTED, so that it fails the test instead of hanging it.
+  std::thread interrupter([&server] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    server.interrupt();
+  });
+  TTRANSPORT_CHECK_THROW(server.accept(), TTransportException::UNKNOWN);
+  interrupter.join();
+  server.close();
+  ::close(datagram);
+}
+#endif
 
 BOOST_AUTO_TEST_CASE(test_accept_backoff_doubles_up_to_one_second) {
   const int expected[] = {5, 10, 20, 40, 80, 160, 320, 640, 1000, 1000, 1000};
@@ -173,13 +218,16 @@ public:
     exhausted_ = (errno == EMFILE);
   }
   bool exhausted() const { return exhausted_; }
-  ~DescriptorExhaustion() { release(); }
+  ~DescriptorExhaustion() {
+    release();
+    BOOST_WARN_EQUAL(0, setrlimit(RLIMIT_NOFILE, &saved_));
+  }
+  // Closes the descriptors; callable from another thread, so no Boost assertion here.
   void release() {
     for (int fd : fds_) {
       ::close(fd);
     }
     fds_.clear();
-    BOOST_WARN_EQUAL(0, setrlimit(RLIMIT_NOFILE, &saved_));
   }
 
 private:
@@ -204,7 +252,11 @@ BOOST_AUTO_TEST_CASE(test_accept_waits_out_descriptor_exhaustion) {
     std::thread releaser([&exhaustion, &lateClient] {
       std::this_thread::sleep_for(std::chrono::milliseconds(200));
       exhaustion.release();
-      connectAndSend(lateClient);
+      try {
+        connectAndSend(lateClient);
+      } catch (TTransportException&) {
+        // accept() then times out and fails the test; an uncaught throw here would abort it.
+      }
     });
     try {
       accepted = server.accept();

@@ -717,7 +717,7 @@ shared_ptr<TTransport> TServerSocket::acceptImpl() {
     }
 
     int errno_copy = THRIFT_GET_SOCKET_ERROR;
-    bool connectionError = detail::isConnectionError(errno_copy);
+    bool connectionError = detail::isAcceptConnectionError(errno_copy, serverSocket_);
     if (!connectionError && !detail::isResourceExhaustion(errno_copy)) {
       TOutput::instance().perror("TServerSocket::acceptImpl() ::accept() ", errno_copy);
       throw TTransportException(TTransportException::UNKNOWN, "accept()", errno_copy);
