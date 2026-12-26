@@ -1215,7 +1215,11 @@ void TNonblockingServer::expireClose(std::shared_ptr<Runnable> task) {
 }
 
 void TNonblockingServer::stop() {
-  // Breaks the event loop in all threads so that they end ASAP.
+  // Breaks the event loop in all threads so that they end ASAP. When called
+  // while serve() is still starting its IO threads, the request is recorded and
+  // registerEvents() passes it on to the threads it creates.
+  stopRequested_ = true;
+  std::lock_guard<std::mutex> lock(ioThreadsMutex_);
   for (auto & ioThread : ioThreads_) {
     ioThread->stop();
   }
@@ -1236,13 +1240,23 @@ void TNonblockingServer::registerEvents(event_base* user_event_base) {
   // User-provided event-base doesn't works for multi-threaded servers
   assert(numIOThreads_ == 1 || !userEventBase_);
 
-  for (uint32_t id = 0; id < numIOThreads_; ++id) {
-    // the first IO thread also does the listening on server socket
-    THRIFT_SOCKET listenFd = (id == 0 ? serverSocket_ : THRIFT_INVALID_SOCKET);
+  {
+    std::lock_guard<std::mutex> lock(ioThreadsMutex_);
+    for (uint32_t id = 0; id < numIOThreads_; ++id) {
+      // the first IO thread also does the listening on server socket
+      THRIFT_SOCKET listenFd = (id == 0 ? serverSocket_ : THRIFT_INVALID_SOCKET);
 
-    shared_ptr<TNonblockingIOThread> thread(
-        new TNonblockingIOThread(this, id, listenFd, useHighPriorityIOThreads_));
-    ioThreads_.push_back(thread);
+      shared_ptr<TNonblockingIOThread> thread(
+          new TNonblockingIOThread(this, id, listenFd, useHighPriorityIOThreads_));
+      ioThreads_.push_back(thread);
+    }
+
+    // stop() was called before the threads existed
+    if (stopRequested_) {
+      for (auto& ioThread : ioThreads_) {
+        ioThread->stop();
+      }
+    }
   }
 
   // Notify handler of the preServe event
@@ -1296,6 +1310,12 @@ void TNonblockingServer::serve() {
     ioThreads_[i]->join();
     TOutput::instance().printf("TNonblocking: join done for IO thread #%d", i);
   }
+
+  // The stop request has been served; a later serve() must not see it.
+  for (auto& ioThread : ioThreads_) {
+    ioThread->clearStopRequest();
+  }
+  stopRequested_ = false;
 }
 
 TNonblockingIOThread::TNonblockingIOThread(TNonblockingServer* server,
@@ -1622,8 +1642,11 @@ void TNonblockingIOThread::run() {
   if (eventBase_ != nullptr)
   {
     TOutput::instance().printf("TNonblockingServer: IO thread #%d entering loop...", number_);
-    // Run libevent engine, never returns, invokes calls to eventHandler
-    event_base_loop(eventBase_, 0);
+    // Run libevent engine, never returns, invokes calls to eventHandler. Not
+    // entered when stop() came before the notification pipe could carry it.
+    if (!stopRequested_) {
+      event_base_loop(eventBase_, 0);
+    }
 
     if (useHighPriority_) {
       setCurrentThreadHighPriority(false);
@@ -1649,6 +1672,7 @@ void TNonblockingIOThread::cleanupEvents() {
 
 void TNonblockingIOThread::stop() {
   // This should cause the thread to fall out of its event loop ASAP.
+  stopRequested_ = true;
   breakLoop(false);
 }
 
