@@ -211,7 +211,7 @@ function TCompactProtocol:writeI64(i64)
 end
 
 function TCompactProtocol:writeDouble(dub)
-  local buff = libluabpack.bpack('d', dub)
+  local buff = libluabpack.bpack('D', dub)
   self.trans:write(buff)
 end
 
@@ -419,7 +419,7 @@ end
 
 function TCompactProtocol:readDouble()
   local buff = self.trans:readAll(8)
-  local val = libluabpack.bunpack('d', buff)
+  local val = libluabpack.bunpack('D', buff)
   return val
 end
 
