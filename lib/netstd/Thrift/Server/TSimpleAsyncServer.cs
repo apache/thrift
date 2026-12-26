@@ -36,6 +36,9 @@ namespace Thrift.Server
 
         private CancellationToken ServerCancellationToken;
 
+        // Linked to the token given to ServeAsync; Stop() cancels it so that client loops blocked in a read end too
+        private CancellationTokenSource serverCts;
+
         public TSimpleAsyncServer(ITProcessorFactory itProcessorFactory,
             TServerTransport serverTransport,
             TTransportFactory inputTransportFactory,
@@ -87,7 +90,10 @@ namespace Thrift.Server
 
         public override async Task ServeAsync(CancellationToken cancellationToken)
         {
-            ServerCancellationToken = cancellationToken;
+            var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            serverCts = linkedCts;
+            var serverToken = linkedCts.Token;
+            ServerCancellationToken = serverToken;
             try
             {
                 try
@@ -108,12 +114,12 @@ namespace Thrift.Server
                 {
                     try
                     {
-                        using (TTransport client = await ServerTransport.AcceptAsync(cancellationToken).ConfigureAwait(false))
+                        using (TTransport client = await ServerTransport.AcceptAsync(serverToken).ConfigureAwait(false))
                         {
-                            await ExecuteAsync(client).ConfigureAwait(false);
+                            await ExecuteAsync(client, serverToken).ConfigureAwait(false);
                         }
                     }
-                    catch (TaskCanceledException)
+                    catch (OperationCanceledException)
                     {
                         stop = true;
                     }
@@ -143,7 +149,11 @@ namespace Thrift.Server
             }
             finally
             {
+                // Also ends the handlers of clients that are still connected
+                serverCts = null;
                 ServerCancellationToken = default;
+                linkedCts.Cancel();
+                linkedCts.Dispose();
             }
         }
 
@@ -152,10 +162,9 @@ namespace Thrift.Server
         /// client will be a TTransport instance
         /// </summary>
         /// <param name="client"></param>
-        private async Task ExecuteAsync(TTransport client)
+        /// <param name="cancellationToken">Cancelled when the server stops</param>
+        private async Task ExecuteAsync(TTransport client, CancellationToken cancellationToken)
         {
-            var cancellationToken = ServerCancellationToken;
-
             var processor = ProcessorFactory.GetAsyncProcessor(client, this);
 
             TTransport inputTransport = null;
@@ -198,6 +207,10 @@ namespace Thrift.Server
                 {
                     //Usually a client disconnect, expected
                 }
+                catch (OperationCanceledException)
+                {
+                    //Server is stopping
+                }
                 catch (Exception x)
                 {
                     //Unexpected
@@ -226,6 +239,14 @@ namespace Thrift.Server
         public override void Stop()
         {
             stop = true;
+            try
+            {
+                serverCts?.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // ServeAsync has just ended
+            }
             ServerTransport?.Close();
         }
     }
