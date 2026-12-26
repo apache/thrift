@@ -22,9 +22,12 @@ package thrift
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
+	"os"
 	"runtime"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -355,5 +358,33 @@ func TestAcceptLoopLogsProcessingErrorWithoutLogContext(t *testing.T) {
 	// Stop waits for the connection goroutine, which logs the error.
 	if err := server.Stop(); err != nil {
 		t.Errorf("Stop returned %v", err)
+	}
+}
+
+func TestTreatEOFErrorsAsNil(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+		want bool // true if the error must be suppressed
+	}{
+		{"nil", nil, true},
+		{"EOF", io.EOF, true},
+		{"END_OF_FILE", NewTTransportException(END_OF_FILE, "eof"), true},
+		{"NOT_OPEN", NewTTransportException(NOT_OPEN, "not open"), true},
+		{"EPIPE", &net.OpError{Op: "write", Err: os.NewSyscallError("write", syscall.EPIPE)}, true},
+		{"wrapped EPIPE", NewTTransportExceptionFromError(&net.OpError{Op: "write", Err: os.NewSyscallError("write", syscall.EPIPE)}), true},
+		{"wrapped ECONNRESET", NewTTransportExceptionFromError(&net.OpError{Op: "read", Err: os.NewSyscallError("read", syscall.ECONNRESET)}), true},
+		{"other", errors.New("boom"), false},
+		{"UNKNOWN_TRANSPORT_EXCEPTION", NewTTransportException(UNKNOWN_TRANSPORT_EXCEPTION, "unknown"), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := treatEOFErrorsAsNil(tc.err)
+			if tc.want && got != nil {
+				t.Errorf("treatEOFErrorsAsNil(%v) = %v, want nil", tc.err, got)
+			}
+			if !tc.want && got == nil {
+				t.Errorf("treatEOFErrorsAsNil(%v) = nil, want the error", tc.err)
+			}
+		})
 	}
 }
