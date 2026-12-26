@@ -53,7 +53,7 @@ thrift_dispatch_processor_process (ThriftProcessor *processor,
     return FALSE;
   }
   else if (mtype != T_CALL && mtype != T_ONEWAY) {
-    g_warning ("received invalid message type %d from client", mtype);
+    g_warning ("received invalid message type %d from client", (int) mtype);
     g_free (fname);
     return FALSE;
   }
