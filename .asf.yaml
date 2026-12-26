@@ -43,7 +43,7 @@ github:
     # lets find out how good it is
     enabled: true
     review_drafts: false
-    review_on_push: true
+    review_on_push: false
   features:
     # We use thrift-website repo for documentation
     # See https://github.com/apache/thrift-website
