@@ -314,6 +314,10 @@ class THeaderTransport(TTransportBase, CReadableTransport):
     def write(self, buf):
         self._write_buffer.write(buf)
 
+    def reset(self):
+        """Drop the buffered, not yet flushed, write data."""
+        self._write_buffer = BytesIO()
+
     def flush(self):
         payload = self._write_buffer.getvalue()
         self._write_buffer = BytesIO()

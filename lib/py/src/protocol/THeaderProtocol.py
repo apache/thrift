@@ -66,6 +66,10 @@ class THeaderProtocol(TProtocolBase):
         super(THeaderProtocol, self).__init__(transport)
         self._set_protocol()
 
+    def reset(self):
+        # The wrapped protocol writes to the same transport.
+        self._protocol.reset()
+
     def get_headers(self):
         return self.trans.get_headers()
 

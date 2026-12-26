@@ -1779,6 +1779,10 @@ void t_py_generator::generate_service_client(t_service* tservice) {
                  << indent() << "oprot.writeMessageBegin('" << (*f_iter)->get_name() << "', "
                  << messageType << ", self._seqid)" << '\n';
     } else {
+      // A failure between writeMessageBegin and flush leaves a half-written message in the
+      // transport's buffer, which the next call would send in front of its own message.
+      f_service_ << indent() << "try:" << '\n';
+      indent_up();
       f_service_ << indent() << "self._oprot.writeMessageBegin('" << (*f_iter)->get_name() << "', "
                  << messageType << ", self._seqid)" << '\n';
     }
@@ -1798,6 +1802,14 @@ void t_py_generator::generate_service_client(t_service* tservice) {
       f_service_ << indent() << "args.write(self._oprot)" << '\n' << indent()
                  << "self._oprot.writeMessageEnd()" << '\n' << indent()
                  << "self._oprot.trans.flush()" << '\n';
+      indent_down();
+      f_service_ << indent() << "except BaseException:" << '\n';
+      indent_up();
+      f_service_ << indent() << "reset = getattr(self._oprot, 'reset', None)" << '\n'
+                 << indent() << "if reset is not None:" << '\n'
+                 << indent() << "    reset()" << '\n'
+                 << indent() << "raise" << '\n';
+      indent_down();
     }
 
     indent_down();
