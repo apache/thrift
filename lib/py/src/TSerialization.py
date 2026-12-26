@@ -34,5 +34,7 @@ def deserialize(base,
                 protocol_factory=TBinaryProtocol.TBinaryProtocolFactory()):
     transport = TTransport.TMemoryBuffer(buf)
     protocol = protocol_factory.getProtocol(transport)
-    base.read(protocol)
-    return base
+    # python.immutable structs have a classmethod read() that returns a new
+    # instance; mutable ones fill base in place and return None.
+    result = base.read(protocol)
+    return base if result is None else result
