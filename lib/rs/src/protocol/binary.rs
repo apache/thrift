@@ -341,20 +341,34 @@ where
     }
 }
 
-/// Factory for creating instances of `TBinaryInputProtocol`.
+/// Factory for creating strict binary input protocols.
 #[derive(Default)]
-pub struct TBinaryInputProtocolFactory;
+pub struct TBinaryInputProtocolFactory {
+    config: TConfiguration,
+}
 
 impl TBinaryInputProtocolFactory {
-    /// Create a `TBinaryInputProtocolFactory`.
+    /// Create a factory with the default protocol limits.
     pub fn new() -> TBinaryInputProtocolFactory {
-        TBinaryInputProtocolFactory {}
+        TBinaryInputProtocolFactory::with_config(TConfiguration::default())
+    }
+
+    /// Create a factory that applies `config` to each input protocol it creates.
+    ///
+    /// Set frame limits on the transport, for example with
+    /// [`TFramedReadTransportFactory::with_config`](crate::transport::TFramedReadTransportFactory::with_config).
+    pub fn with_config(config: TConfiguration) -> TBinaryInputProtocolFactory {
+        TBinaryInputProtocolFactory { config }
     }
 }
 
 impl TInputProtocolFactory for TBinaryInputProtocolFactory {
     fn create(&self, transport: Box<dyn TReadTransport + Send>) -> Box<dyn TInputProtocol + Send> {
-        Box::new(TBinaryInputProtocol::new(transport, true))
+        Box::new(TBinaryInputProtocol::with_config(
+            transport,
+            true,
+            self.config.clone(),
+        ))
     }
 }
 
@@ -1389,5 +1403,133 @@ mod tests {
         let result = i_prot.read_string();
         assert!(result.is_ok());
         assert_eq!(result.unwrap(), "hello");
+    }
+
+    fn create_binary_input_protocol(
+        factory: &TBinaryInputProtocolFactory,
+        bytes: &[u8],
+    ) -> Box<dyn TInputProtocol + Send> {
+        let mem = TBufferChannel::with_capacity(64, 64);
+        let (r_mem, mut w_mem) = mem.split().unwrap();
+        w_mem.set_readable_bytes(bytes);
+        factory.create(Box::new(r_mem))
+    }
+
+    #[test]
+    fn must_pass_configured_string_size_limit_through_factory() {
+        let config = TConfiguration::builder()
+            .max_string_size(Some(5))
+            .build()
+            .unwrap();
+        let factory = TBinaryInputProtocolFactory::with_config(config);
+
+        let mut ok_prot = create_binary_input_protocol(
+            &factory,
+            &[0x00, 0x00, 0x00, 0x05, b'h', b'e', b'l', b'l', b'o'],
+        );
+        assert_eq!(ok_prot.read_string().unwrap(), "hello");
+
+        let mut err_prot = create_binary_input_protocol(
+            &factory,
+            &[0x00, 0x00, 0x00, 0x06, b'h', b'e', b'l', b'l', b'o', b'!'],
+        );
+        match err_prot.read_string() {
+            Err(crate::Error::Protocol(e)) => assert_eq!(e.kind, ProtocolErrorKind::SizeLimit),
+            _ => panic!("Expected protocol error with SizeLimit"),
+        }
+    }
+
+    #[test]
+    fn must_pass_configured_container_size_limit_through_factory() {
+        let config = TConfiguration::builder()
+            .max_container_size(Some(2))
+            .build()
+            .unwrap();
+        let factory = TBinaryInputProtocolFactory::with_config(config);
+
+        let mut ok_prot = create_binary_input_protocol(&factory, &[0x08, 0x00, 0x00, 0x00, 0x02]);
+        let list = ok_prot.read_list_begin().unwrap();
+        assert_eq!(list.size, 2);
+
+        let mut err_prot = create_binary_input_protocol(&factory, &[0x08, 0x00, 0x00, 0x00, 0x03]);
+        match err_prot.read_list_begin() {
+            Err(crate::Error::Protocol(e)) => assert_eq!(e.kind, ProtocolErrorKind::SizeLimit),
+            _ => panic!("Expected protocol error with SizeLimit"),
+        }
+    }
+
+    #[test]
+    fn must_pass_configured_recursion_depth_limit_through_factory() {
+        let config = TConfiguration::builder()
+            .max_recursion_depth(Some(2))
+            .build()
+            .unwrap();
+        let factory = TBinaryInputProtocolFactory::with_config(config);
+
+        let mut prot = create_binary_input_protocol(&factory, &[]);
+        assert!(prot.read_struct_begin().is_ok());
+        assert!(prot.read_struct_begin().is_ok());
+        match prot.read_struct_begin() {
+            Err(crate::Error::Protocol(e)) => assert_eq!(e.kind, ProtocolErrorKind::DepthLimit),
+            _ => panic!("Expected protocol error with DepthLimit"),
+        }
+    }
+
+    #[test]
+    fn must_pass_configured_message_size_limit_through_factory() {
+        let config = TConfiguration::builder()
+            .max_frame_size(Some(8))
+            .max_message_size(Some(8))
+            .build()
+            .unwrap();
+        let factory = TBinaryInputProtocolFactory::with_config(config);
+
+        let mut ok_prot = create_binary_input_protocol(&factory, &[0x08, 0x00, 0x00, 0x00, 0x02]);
+        assert_eq!(ok_prot.read_list_begin().unwrap().size, 2);
+
+        let mut err_prot = create_binary_input_protocol(&factory, &[0x08, 0x00, 0x00, 0x00, 0x03]);
+        match err_prot.read_list_begin() {
+            Err(crate::Error::Protocol(e)) => assert_eq!(e.kind, ProtocolErrorKind::SizeLimit),
+            _ => panic!("Expected protocol error with SizeLimit"),
+        }
+    }
+
+    #[test]
+    fn must_preserve_default_recursion_limit_on_binary_input_factory() {
+        for factory in [
+            TBinaryInputProtocolFactory::new(),
+            TBinaryInputProtocolFactory::default(),
+        ] {
+            let mut prot = create_binary_input_protocol(&factory, &[]);
+            for _ in 0..TConfiguration::DEFAULT_RECURSION_LIMIT {
+                prot.read_struct_begin().unwrap();
+            }
+            match prot.read_struct_begin() {
+                Err(crate::Error::Protocol(e)) => assert_eq!(e.kind, ProtocolErrorKind::DepthLimit),
+                other => panic!("Expected protocol error with DepthLimit, got {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn must_preserve_strict_mode_on_binary_input_factory() {
+        let config = TConfiguration::builder()
+            .max_string_size(Some(100))
+            .build()
+            .unwrap();
+        let legacy_header = [
+            0x00, 0x00, 0x00, 0x04, b'p', b'i', b'n', b'g', 0x01, 0x00, 0x00, 0x00, 0x01,
+        ];
+        for factory in [
+            TBinaryInputProtocolFactory::new(),
+            TBinaryInputProtocolFactory::default(),
+            TBinaryInputProtocolFactory::with_config(config),
+        ] {
+            let mut prot = create_binary_input_protocol(&factory, &legacy_header);
+            match prot.read_message_begin() {
+                Err(crate::Error::Protocol(e)) => assert_eq!(e.kind, ProtocolErrorKind::BadVersion),
+                other => panic!("Expected protocol error with BadVersion, got {other:?}"),
+            }
+        }
     }
 }

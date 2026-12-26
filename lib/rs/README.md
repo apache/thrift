@@ -72,6 +72,10 @@ Breaking changes are minimized. When they are made they will be outlined below w
 * `TFramedReadTransportFactory` is no longer a unit struct. Create it with `TFramedReadTransportFactory::new()`
   or `Default`, or with `TFramedReadTransportFactory::with_config()` to hand a `TConfiguration` to the transports
   it creates.
+* **[THRIFT-6296]** - `TBinaryInputProtocolFactory` and `TCompactInputProtocolFactory` are no longer unit structs.
+  Replace bare factory values with `TBinaryInputProtocolFactory::new()` or
+  `TCompactInputProtocolFactory::new()`. `Default` also uses the default protocol limits. Use `::with_config()`
+  to supply a `TConfiguration` to the input protocols the factory creates.
 * The TLS example above now uses rustls's `aws_lc_rs` provider, which prefers post-quantum key exchange
   (X25519MLKEM768); rustls 0.23.48 deprecates the `ring` provider, which has none. Existing configurations keep
   working. aws-lc-rs needs a C compiler; see its [requirements](https://aws.github.io/aws-lc-rs/requirements/).

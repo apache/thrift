@@ -466,18 +466,31 @@ where
 
 /// Factory for creating instances of `TCompactInputProtocol`.
 #[derive(Default)]
-pub struct TCompactInputProtocolFactory;
+pub struct TCompactInputProtocolFactory {
+    config: TConfiguration,
+}
 
 impl TCompactInputProtocolFactory {
-    /// Create a `TCompactInputProtocolFactory`.
+    /// Create a factory with the default protocol limits.
     pub fn new() -> TCompactInputProtocolFactory {
-        TCompactInputProtocolFactory {}
+        TCompactInputProtocolFactory::with_config(TConfiguration::default())
+    }
+
+    /// Create a factory that applies `config` to each input protocol it creates.
+    ///
+    /// Set frame limits on the transport, for example with
+    /// [`TFramedReadTransportFactory::with_config`](crate::transport::TFramedReadTransportFactory::with_config).
+    pub fn with_config(config: TConfiguration) -> TCompactInputProtocolFactory {
+        TCompactInputProtocolFactory { config }
     }
 }
 
 impl TInputProtocolFactory for TCompactInputProtocolFactory {
     fn create(&self, transport: Box<dyn TReadTransport + Send>) -> Box<dyn TInputProtocol + Send> {
-        Box::new(TCompactInputProtocol::new(transport))
+        Box::new(TCompactInputProtocol::with_config(
+            transport,
+            self.config.clone(),
+        ))
     }
 }
 
@@ -3367,5 +3380,106 @@ mod tests {
         let result = protocol.read_string();
         assert!(result.is_ok());
         assert_eq!(result.unwrap(), "hello");
+    }
+
+    fn create_compact_input_protocol(
+        factory: &TCompactInputProtocolFactory,
+        bytes: &[u8],
+    ) -> Box<dyn TInputProtocol + Send> {
+        let channel = TBufferChannel::with_capacity(64, 64);
+        let (r_channel, mut w_channel) = channel.split().unwrap();
+        w_channel.set_readable_bytes(bytes);
+        factory.create(Box::new(r_channel))
+    }
+
+    #[test]
+    fn must_pass_configured_string_size_limit_through_factory() {
+        let config = TConfiguration::builder()
+            .max_string_size(Some(5))
+            .build()
+            .unwrap();
+        let factory = TCompactInputProtocolFactory::with_config(config);
+
+        let mut ok_prot =
+            create_compact_input_protocol(&factory, &[0x05, b'h', b'e', b'l', b'l', b'o']);
+        assert_eq!(ok_prot.read_string().unwrap(), "hello");
+
+        let mut err_prot =
+            create_compact_input_protocol(&factory, &[0x06, b'h', b'e', b'l', b'l', b'o', b'!']);
+        match err_prot.read_string() {
+            Err(crate::Error::Protocol(e)) => assert_eq!(e.kind, ProtocolErrorKind::SizeLimit),
+            _ => panic!("Expected protocol error with SizeLimit"),
+        }
+    }
+
+    #[test]
+    fn must_pass_configured_container_size_limit_through_factory() {
+        let config = TConfiguration::builder()
+            .max_container_size(Some(2))
+            .build()
+            .unwrap();
+        let factory = TCompactInputProtocolFactory::with_config(config);
+
+        let mut ok_prot = create_compact_input_protocol(&factory, &[0x25]);
+        assert_eq!(ok_prot.read_list_begin().unwrap().size, 2);
+
+        let mut err_prot = create_compact_input_protocol(&factory, &[0x35]);
+        match err_prot.read_list_begin() {
+            Err(crate::Error::Protocol(e)) => assert_eq!(e.kind, ProtocolErrorKind::SizeLimit),
+            _ => panic!("Expected protocol error with SizeLimit"),
+        }
+    }
+
+    #[test]
+    fn must_pass_configured_recursion_depth_limit_through_factory() {
+        let config = TConfiguration::builder()
+            .max_recursion_depth(Some(2))
+            .build()
+            .unwrap();
+        let factory = TCompactInputProtocolFactory::with_config(config);
+
+        let mut prot = create_compact_input_protocol(&factory, &[]);
+        assert!(prot.read_struct_begin().is_ok());
+        assert!(prot.read_struct_begin().is_ok());
+        match prot.read_struct_begin() {
+            Err(crate::Error::Protocol(e)) => assert_eq!(e.kind, ProtocolErrorKind::DepthLimit),
+            _ => panic!("Expected protocol error with DepthLimit"),
+        }
+    }
+
+    #[test]
+    fn must_pass_configured_message_size_limit_through_factory() {
+        let config = TConfiguration::builder()
+            .max_frame_size(Some(8))
+            .max_message_size(Some(8))
+            .build()
+            .unwrap();
+        let factory = TCompactInputProtocolFactory::with_config(config);
+
+        let mut ok_prot = create_compact_input_protocol(&factory, &[0x85]);
+        assert_eq!(ok_prot.read_list_begin().unwrap().size, 8);
+
+        let mut err_prot = create_compact_input_protocol(&factory, &[0x95]);
+        match err_prot.read_list_begin() {
+            Err(crate::Error::Protocol(e)) => assert_eq!(e.kind, ProtocolErrorKind::SizeLimit),
+            _ => panic!("Expected protocol error with SizeLimit"),
+        }
+    }
+
+    #[test]
+    fn must_preserve_default_recursion_limit_on_compact_input_factory() {
+        for factory in [
+            TCompactInputProtocolFactory::new(),
+            TCompactInputProtocolFactory::default(),
+        ] {
+            let mut prot = create_compact_input_protocol(&factory, &[]);
+            for _ in 0..TConfiguration::DEFAULT_RECURSION_LIMIT {
+                prot.read_struct_begin().unwrap();
+            }
+            match prot.read_struct_begin() {
+                Err(crate::Error::Protocol(e)) => assert_eq!(e.kind, ProtocolErrorKind::DepthLimit),
+                other => panic!("Expected protocol error with DepthLimit, got {other:?}"),
+            }
+        }
     }
 }
