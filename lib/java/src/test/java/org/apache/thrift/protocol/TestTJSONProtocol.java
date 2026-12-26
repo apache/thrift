@@ -68,6 +68,20 @@ public class TestTJSONProtocol extends ProtocolTestBase {
   }
 
   @Test
+  public void testEscapedUnicodeUppercaseHex() throws TException {
+    // Regression test for https://issues.apache.org/jira/browse/THRIFT-4003.
+    // JSON allows upper- and lowercase hex digits in unicode escapes.
+    String jsonString = "\"\\uB300\\uCE58\\uD834\\uDD1E\"";
+    String expectedString = "\uB300\uCE58\uD834\uDD1E";
+
+    TMemoryBuffer buffer = new TMemoryBuffer(1000);
+    TJSONProtocol protocol = new TJSONProtocol(buffer);
+    buffer.write(jsonString.getBytes(StandardCharsets.UTF_8));
+
+    assertEquals(expectedString, protocol.readString());
+  }
+
+  @Test
   public void testUnpairedHighSurrogate() throws TException {
     // A high surrogate has to be followed by a low surrogate escape, whether the
     // string ends, continues with a plain character, or continues with another
