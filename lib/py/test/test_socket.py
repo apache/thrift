@@ -20,6 +20,7 @@
 import errno
 import time
 import unittest
+from unittest.mock import patch
 
 from test_sslsocket import ServerAcceptor
 
@@ -32,14 +33,16 @@ from thrift.transport.TTransport import TTransportException
 
 class TSocketTest(unittest.TestCase):
     def test_failed_connection_raises_exception(self):
-        sock = TSocket(host="localhost", port=60606)  # unused port
-        with self.assertRaises(TTransportException) as ctx:
-            sock.open()
+        sock = TSocket(host="127.0.0.1", port=60606)
+        refused = ConnectionRefusedError(errno.ECONNREFUSED, "Connection refused")
+        with patch.object(sock, "_do_open") as open_socket:
+            open_socket.return_value.connect.side_effect = refused
+            with self.assertRaises(TTransportException) as ctx:
+                sock.open()
         exc = ctx.exception
         self.assertEqual(exc.type, TTransportException.NOT_OPEN)
         self.assertIn("Could not connect to any of", exc.message)
-        self.assertIsNotNone(exc.inner)
-        self.assertIn("Connection refused", str(exc.inner))
+        self.assertIs(exc.inner, refused)
 
     def test_socket_readtimeout_exception(self):
         acc = ServerAcceptor(TServerSocket(port=0))
