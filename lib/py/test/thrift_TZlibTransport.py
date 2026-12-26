@@ -17,6 +17,7 @@
 # under the License.
 #
 
+import io
 import unittest
 import random
 import string
@@ -200,6 +201,28 @@ class TestTZlibTransport(unittest.TestCase):
         outcomes = [read_outcome(reader, len(more)), read_outcome(reader, 16)]
         self.assertEqual(outcomes, [size_limit, size_limit])
         self.assertEqual(reader._bytes_decompressed, limit)
+
+    def test_end_of_input_raises_instead_of_spinning(self):
+        # read() used to loop forever when the transport underneath returned
+        # no bytes, as TFileObjectTransport does at end of file.
+        class EndsQuietly(TTransport.TFileObjectTransport):
+            empty_reads = 0
+
+            def read(self, sz):
+                data = TTransport.TFileObjectTransport.read(self, sz)
+                if not data:
+                    self.empty_reads += 1
+                    if self.empty_reads > 10:
+                        raise AssertionError('read() keeps retrying at end of input')
+                return data
+
+        for source in (b'', zlib_chunks(b'abc')[0]):
+            reader = TZlibTransport.TZlibTransport(EndsQuietly(io.BytesIO(source)))
+            if source:
+                self.assertEqual(reader.readAll(3), b'abc')
+            with self.assertRaises(TTransportException) as ctx:
+                reader.read(4)
+            self.assertEqual(ctx.exception.type, TTransportException.END_OF_FILE)
 
     def test_max_decompressed_size_is_validated(self):
         for size in (0, -1):

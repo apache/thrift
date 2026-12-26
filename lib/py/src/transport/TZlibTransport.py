@@ -216,6 +216,13 @@ class TZlibTransport(TTransportBase, CReadableTransport):
                 "Decompressed payload exceeds maximum allowed size.",
             )
         zbuf = self.__trans.read(sz)
+        if len(zbuf) == 0:
+            # Transports such as TFileObjectTransport return b'' at end of
+            # input instead of raising, and read() would retry forever.
+            raise TTransportException(
+                TTransportException.END_OF_FILE,
+                "End of input while reading compressed data.",
+            )
         zbuf = self._zcomp_read.unconsumed_tail + zbuf
         buf = self._zcomp_read.decompress(zbuf, remaining)
         if self._zcomp_read.unconsumed_tail:
