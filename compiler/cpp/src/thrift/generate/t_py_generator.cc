@@ -913,9 +913,12 @@ void t_py_generator::generate_py_thrift_spec(ostream& out,
         indent(out) << "None,  # " << sorted_keys_pos << '\n';
       }
 
+      // The runtime (TProtocol, TBase and the C extension) reads and writes the attribute
+      // named here, and __init__ stores the escaped name.
+      const string spec_name = maybe_escape_identifier((*m_iter)->get_name());
       indent(out) << "(" << (*m_iter)->get_key() << ", " << type_to_enum((*m_iter)->get_type())
                   << ", "
-                  << "'" << (*m_iter)->get_name() << "'"
+                  << "'" << spec_name << "'"
                   << ", " << type_to_spec_args((*m_iter)->get_type()) << ", "
                   << render_field_default_value(*m_iter) << ", "
                   << "),"
@@ -1003,7 +1006,7 @@ void t_py_generator::generate_py_struct_definition(ostream& out,
     indent(out) << "__slots__ = (" << '\n';
     indent_up();
     for (m_iter = sorted_members.begin(); m_iter != sorted_members.end(); ++m_iter) {
-      indent(out) << "'" << (*m_iter)->get_name() << "'," << '\n';
+      indent(out) << "'" << maybe_escape_identifier((*m_iter)->get_name()) << "'," << '\n';
     }
     indent_down();
     indent(out) << ")" << '\n' << '\n';
@@ -1042,19 +1045,19 @@ void t_py_generator::generate_py_struct_definition(ostream& out,
         if (gen_enum_ && is_flags(type)) {
           string field_name = maybe_escape_identifier((*m_iter)->get_name());
           indent(out) << "super(" << maybe_escape_identifier(tstruct->get_name()) << ", self).__setattr__('"
-                      << (*m_iter)->get_name() << "', " << field_name
+                      << field_name << "', " << field_name
                       << " if hasattr(" << field_name << ", 'value') or " << field_name << " is None else "
                       << type_name(true_type) << "(" << field_name << "))" << '\n';
         } else if (gen_enum_ && type->is_enum()) {
           indent(out) << "super(" << maybe_escape_identifier(tstruct->get_name()) << ", self).__setattr__('"
-                      << (*m_iter)->get_name() << "', " << maybe_escape_identifier((*m_iter)->get_name())
+                      << maybe_escape_identifier((*m_iter)->get_name()) << "', " << maybe_escape_identifier((*m_iter)->get_name())
                       << " if hasattr(" << maybe_escape_identifier((*m_iter)->get_name()) << ", 'value') else "
                       << type_name(type) << ".__members__.get(" << maybe_escape_identifier((*m_iter)->get_name()) << "))" << '\n';
         } else if (gen_newstyle_ || gen_dynamic_) {
           indent(out) << "super(" << maybe_escape_identifier(tstruct->get_name()) << ", self).__setattr__('"
-                      << (*m_iter)->get_name() << "', " << maybe_escape_identifier((*m_iter)->get_name()) << ")" << '\n';
+                      << maybe_escape_identifier((*m_iter)->get_name()) << "', " << maybe_escape_identifier((*m_iter)->get_name()) << ")" << '\n';
         } else {
-          indent(out) << "self.__dict__['" << (*m_iter)->get_name()
+          indent(out) << "self.__dict__['" << maybe_escape_identifier((*m_iter)->get_name())
                       << "'] = " << maybe_escape_identifier((*m_iter)->get_name()) << '\n';
         }
       } else {
@@ -1133,7 +1136,7 @@ void t_py_generator::generate_py_struct_definition(ostream& out,
       for (m_iter = members.begin(); m_iter != members.end(); ++m_iter) {
         t_type* type = (*m_iter)->get_type();
         if (type->is_enum()) {
-          out << indent() << "if name == \"" << (*m_iter)->get_name() << "\":" << '\n'
+          out << indent() << "if name == \"" << maybe_escape_identifier((*m_iter)->get_name()) << "\":" << '\n'
               << indent() << indent_str() << "super().__setattr__(name, value if hasattr(value, 'value') or value is None else "
               << type_name(type) << "(value))" << '\n'
               << indent() << indent_str() << "return" << '\n';
