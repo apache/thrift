@@ -241,6 +241,34 @@ public class TestTUnion {
     assertNotSame(cu.bufferForBinary_field().array(), copy.bufferForBinary_field().array());
   }
 
+  private static class WrappedTestUnion extends TestUnion {
+    WrappedTestUnion(TestUnion wrapped) {
+      super(wrapped);
+    }
+  }
+
+  private static class DerivedWrappedTestUnion extends WrappedTestUnion {
+    DerivedWrappedTestUnion(TestUnion wrapped) {
+      super(wrapped);
+    }
+  }
+
+  @Test
+  public void testCopyConstructorAcceptsSubclassRelatedInstances() throws Exception {
+    TestUnion base = TestUnion.i32_field(25);
+
+    // Subclass copying a plain union (THRIFT-2556).
+    WrappedTestUnion wrapper = new WrappedTestUnion(base);
+    assertEquals(25, wrapper.getI32_field());
+
+    // Wrapper copying an instance of its own subclass.
+    WrappedTestUnion copy = new WrappedTestUnion(new DerivedWrappedTestUnion(base));
+    assertEquals(25, copy.getI32_field());
+
+    // Plain union copying a wrapper.
+    assertEquals(base, new TestUnion(wrapper));
+  }
+
   @Test
   public void testToString() throws Exception {
     byte[] bytes = {1, 2, 3};
