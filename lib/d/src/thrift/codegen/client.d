@@ -173,74 +173,76 @@ template TClient(Interface, InputProtocol = TProtocol, OutputProtocol = void) if
           paramList ~= ((storage & ParameterStorageClass.ref_) ? "ref " : "") ~
             "ParameterTypeTuple!(Interface." ~ methodName ~ ")[" ~
             to!string(i) ~ "] " ~ paramName;
-          paramAssignCode ~= "args." ~ paramName ~ " = &" ~ paramName ~ ";\n";
+          paramAssignCode ~= "thrift_args." ~ paramName ~ " = &" ~ paramName ~
+            ";\n";
         }
         code ~= "ReturnType!(Interface." ~ methodName ~ ") " ~ methodName ~
           "(" ~ ctfeJoin(paramList) ~ ") {\n";
 
-        code ~= "immutable methodName = `" ~ methodName ~ "`;\n";
+        code ~= "immutable thrift_methodName = `" ~ methodName ~ "`;\n";
 
         immutable paramStructType =
           "TPargsStruct!(Interface, `" ~ methodName ~ "`)";
-        code ~= paramStructType ~ " args = " ~ paramStructType ~ "();\n";
+        code ~= paramStructType ~ " thrift_args = " ~ paramStructType ~ "();\n";
         code ~= paramAssignCode;
         code ~= "oprot_.writeMessageBegin(TMessage(`" ~ methodName ~ "`, ";
         code ~= ((methodMetaFound && methodMeta.type == TMethodType.ONEWAY)
                  ? "TMessageType.ONEWAY" : "TMessageType.CALL");
-        code ~= ", ++seqid_));\n";
-        code ~= "args.write(oprot_);\n";
+        code ~= ", ++this.seqid_));\n";
+        code ~= "thrift_args.write(oprot_);\n";
         code ~= "oprot_.writeMessageEnd();\n";
         code ~= "oprot_.transport.flush();\n";
 
         // If this is not a oneway method, generate the receiving code.
         if (!methodMetaFound || methodMeta.type != TMethodType.ONEWAY) {
-          code ~= "TPresultStruct!(Interface, `" ~ methodName ~ "`) result;\n";
+          code ~= "TPresultStruct!(Interface, `" ~ methodName ~
+            "`) thrift_result;\n";
 
           if (!is(ReturnType!(mixin("Interface." ~ methodName)) == void)) {
-            code ~= "ReturnType!(Interface." ~ methodName ~ ") _return;\n";
-            code ~= "result.success = &_return;\n";
+            code ~= "ReturnType!(Interface." ~ methodName ~ ") thrift_return;\n";
+            code ~= "thrift_result.success = &thrift_return;\n";
           }
 
           // TODO: The C++ implementation checks for matching method name here,
           // should we do as well?
           code ~= q{
-            auto msg = iprot_.readMessageBegin();
+            auto thrift_msg = iprot_.readMessageBegin();
             scope (exit) {
               iprot_.readMessageEnd();
               iprot_.transport.readEnd();
             }
 
-            if (msg.type == TMessageType.EXCEPTION) {
-              auto x = new TApplicationException(null);
-              x.read(iprot_);
+            if (thrift_msg.type == TMessageType.EXCEPTION) {
+              auto thrift_x = new TApplicationException(null);
+              thrift_x.read(iprot_);
               iprot_.transport.readEnd();
-              throw x;
+              throw thrift_x;
             }
-            if (msg.type != TMessageType.REPLY) {
-              skip(iprot_, TType.STRUCT);
+            if (thrift_msg.type != TMessageType.REPLY) {
+              .skip(iprot_, TType.STRUCT);
               iprot_.transport.readEnd();
             }
-            if (msg.seqid != seqid_) {
+            if (thrift_msg.seqid != this.seqid_) {
               throw new TApplicationException(
-                methodName ~ " failed: Out of sequence response.",
+                thrift_methodName ~ " failed: Out of sequence response.",
                 TApplicationException.Type.BAD_SEQUENCE_ID
               );
             }
-            result.read(iprot_);
+            thrift_result.read(iprot_);
           };
 
           if (methodMetaFound) {
             foreach (e; methodMeta.exceptions) {
-              code ~= "if (result.isSet!`" ~ e.name ~ "`) throw result." ~
-                e.name ~ ";\n";
+              code ~= "if (thrift_result.isSet!`" ~ e.name ~
+                "`) throw thrift_result." ~ e.name ~ ";\n";
             }
           }
 
           if (!is(ReturnType!(mixin("Interface." ~ methodName)) == void)) {
             code ~= q{
-              if (result.isSet!`success`) return _return;
+              if (thrift_result.isSet!`success`) return thrift_return;
               throw new TApplicationException(
-                methodName ~ " failed: Unknown result.",
+                thrift_methodName ~ " failed: Unknown result.",
                 TApplicationException.Type.MISSING_RESULT
               );
             };
