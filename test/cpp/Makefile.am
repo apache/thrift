@@ -124,12 +124,17 @@ check_PROGRAMS = \
 	TestServer \
 	TestClient \
 	StressTest \
-	StressTestNonBlocking \
 	ForwardSetterTest \
 	PrivateOptionalTest \
 	EnumClassTest \
 	TemplateStreamOpTest \
 	PrivateOptionalTemplateStreamOpTest
+
+# libthriftnb and the nonblocking stress test exist only with libevent.
+if AMX_HAVE_LIBEVENT
+check_PROGRAMS += StressTestNonBlocking
+TEST_LDADD_NB = $(top_builddir)/lib/cpp/libthriftnb.la -levent
+endif
 
 # we currently do not run the testsuite, stop c++ server issue
 # TESTS = \
@@ -144,8 +149,8 @@ TestServer_LDADD = \
 	libtestgencpp.la \
 	$(top_builddir)/lib/cpp/libthrift.la \
 	$(top_builddir)/lib/cpp/libthriftz.la \
-	$(top_builddir)/lib/cpp/libthriftnb.la \
-	-levent $(ZLIB_LIBS)
+	$(TEST_LDADD_NB) \
+	$(ZLIB_LIBS)
 
 TestClient_SOURCES = \
 	src/TestKeysDir.h \
@@ -156,8 +161,8 @@ TestClient_LDADD = \
 	libtestgencpp.la \
 	$(top_builddir)/lib/cpp/libthrift.la \
 	$(top_builddir)/lib/cpp/libthriftz.la \
-	$(top_builddir)/lib/cpp/libthriftnb.la \
-	-levent $(ZLIB_LIBS)
+	$(TEST_LDADD_NB) \
+	$(ZLIB_LIBS)
 
 StressTest_SOURCES = \
 	src/StressTest.cpp
@@ -166,6 +171,7 @@ StressTest_LDADD = \
 	libstresstestgencpp.la \
 	$(top_builddir)/lib/cpp/libthrift.la
 
+if AMX_HAVE_LIBEVENT
 StressTestNonBlocking_SOURCES = \
 	src/StressTestNonBlocking.cpp
 
@@ -173,6 +179,7 @@ StressTestNonBlocking_LDADD = \
 	libstresstestgencpp.la \
 	$(top_builddir)/lib/cpp/libthriftnb.la \
 	-levent
+endif
 
 ForwardSetterTest_SOURCES = \
 	src/ForwardSetterTest.cpp
