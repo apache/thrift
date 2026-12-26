@@ -25,8 +25,8 @@ public abstract class TAsyncClient {
   protected final TProtocolFactory ___protocolFactory;
   protected final TNonblockingTransport ___transport;
   protected final TAsyncClientManager ___manager;
-  protected TAsyncMethodCall<?> ___currentMethod;
-  private Exception ___error;
+  protected volatile TAsyncMethodCall<?> ___currentMethod;
+  private volatile Exception ___error;
   private long ___timeout;
 
   public TAsyncClient(
