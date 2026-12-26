@@ -22,10 +22,20 @@ package org.apache.thrift;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
 import org.apache.thrift.protocol.TBinaryProtocol;
+import org.apache.thrift.protocol.TProtocolFactory;
+import org.apache.thrift.protocol.TTupleProtocol;
 import org.junit.jupiter.api.Test;
 import thrift.test.Reuse;
+import thrift.test.ReuseInner;
+import thrift.test.ReuseUnion;
+import thrift.test.ReuseUnionHolder;
 
 // Tests reusing objects for deserialization.
 //
@@ -55,5 +65,35 @@ public class TestReuse extends TestStruct {
 
     assertSame(hs1, ru1.getVal2());
     assertEquals(2, hs1.size());
+  }
+
+  // THRIFT-5141: reading a union with reuse_objects must compile and round-trip, in both the
+  // standard and the tuple scheme.
+  @Test
+  public void testUnionRoundTrip() throws Exception {
+    for (TProtocolFactory factory :
+        Arrays.asList(new TBinaryProtocol.Factory(), new TTupleProtocol.Factory())) {
+      TSerializer serializer = new TSerializer(factory);
+      TDeserializer deserializer = new TDeserializer(factory);
+
+      Map<String, Set<Integer>> index = new HashMap<>();
+      index.put("a", new HashSet<>(Arrays.asList(1, 2)));
+
+      ReuseUnionHolder holder = new ReuseUnionHolder();
+      holder.setChoice(ReuseUnion.inner(new ReuseInner(7)));
+      holder.setChoices(
+          Arrays.asList(
+              ReuseUnion.inners(Collections.singletonList(new ReuseInner(1))),
+              ReuseUnion.index(index),
+              ReuseUnion.number(42)));
+      Map<String, ReuseUnion> byName = new HashMap<>();
+      byName.put("n", ReuseUnion.number(5));
+      holder.setByName(byName);
+
+      ReuseUnionHolder copy = new ReuseUnionHolder();
+      deserializer.deserialize(copy, serializer.serialize(holder));
+
+      assertEquals(holder, copy);
+    }
   }
 }
