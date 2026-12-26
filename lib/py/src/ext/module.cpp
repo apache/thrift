@@ -40,6 +40,7 @@ PyObject* INTERN_STRING(cstringio_buf);
 PyObject* INTERN_STRING(cstringio_refill);
 PyObject* INTERN_STRING(UUID);
 PyObject* INTERN_STRING(bytes);
+PyObject* INTERN_STRING(_value2member_map_);
 static PyObject* INTERN_STRING(string_length_limit);
 static PyObject* INTERN_STRING(container_length_limit);
 static PyObject* INTERN_STRING(trans);
@@ -190,6 +191,7 @@ void initfastbinary() {
   INIT_INTERN_STRING(trans);
   INIT_INTERN_STRING(UUID);
   INIT_INTERN_STRING(bytes);
+  INIT_INTERN_STRING(_value2member_map_);
 #undef INIT_INTERN_STRING
 
   PyObject* module =
