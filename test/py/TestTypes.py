@@ -70,3 +70,33 @@ class TypeAnnotationsTest(unittest.TestCase):
 
     def test_uuid(self):
         self.assertEqual(Client.testUuid.__annotations__, {'return': UUID, 'thing': UUID})
+
+
+def uses_plain_slots(cls):
+    # py:slots without py:dynamic: the class generates its own __eq__
+    return hasattr(cls, '__slots__') and '__eq__' in cls.__dict__
+
+
+@unittest.skipUnless(uses_plain_slots(Xtruct), "slots option not enabled, or dynamic")
+class SlotsEqualityTest(unittest.TestCase):
+
+    def test_eq_names_members_directly(self):
+        names = Xtruct.__eq__.__code__.co_names
+        self.assertNotIn('getattr', names)
+        self.assertNotIn('__slots__', names)
+        for member in Xtruct.__slots__:
+            self.assertIn(member, names)
+
+    def test_eq_by_value(self):
+        a = Xtruct(string_thing='a', byte_thing=1, i32_thing=2, i64_thing=3)
+        b = Xtruct(string_thing='a', byte_thing=1, i32_thing=2, i64_thing=3)
+        self.assertEqual(a, b)
+        self.assertFalse(a != b)
+        for member, other in (('string_thing', 'b'), ('byte_thing', 9),
+                              ('i32_thing', 9), ('i64_thing', 9)):
+            c = Xtruct(string_thing='a', byte_thing=1, i32_thing=2, i64_thing=3)
+            setattr(c, member, other)
+            self.assertNotEqual(a, c, member)
+
+    def test_eq_other_type(self):
+        self.assertNotEqual(Xtruct(), 'Xtruct')
