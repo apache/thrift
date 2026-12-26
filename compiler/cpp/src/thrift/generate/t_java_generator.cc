@@ -190,6 +190,7 @@ public:
   void generate_java_struct_result_writer(std::ostream& out, t_struct* tstruct);
   void generate_java_struct_writer(std::ostream& out, t_struct* tstruct);
   void generate_java_struct_tostring(std::ostream& out, t_struct* tstruct);
+  void generate_java_exception_get_message(std::ostream& out, t_struct* tstruct);
   void generate_java_struct_clear(std::ostream& out, t_struct* tstruct);
   void generate_java_struct_write_object(std::ostream& out, t_struct* tstruct);
   void generate_java_struct_read_object(std::ostream& out, t_struct* tstruct);
@@ -1802,6 +1803,9 @@ void t_java_generator::generate_java_struct_definition(ostream& out,
     generate_java_struct_writer(out, tstruct);
   }
   generate_java_struct_tostring(out, tstruct);
+  if (is_exception) {
+    generate_java_exception_get_message(out, tstruct);
+  }
   generate_java_validator(out, tstruct);
 
   generate_java_struct_write_object(out, tstruct);
@@ -2852,6 +2856,24 @@ void t_java_generator::generate_java_bean_boilerplate(ostream& out, t_struct* ts
     indent_down();
     indent(out) << "}" << '\n' << '\n';
   }
+}
+
+/**
+ * Throwable.getMessage() is null for a generated exception unless it is overridden.
+ * A field named "message" already generates a getMessage() getter, so skip then.
+ */
+void t_java_generator::generate_java_exception_get_message(ostream& out, t_struct* tstruct) {
+  for (t_field* field : tstruct->get_members()) {
+    if (!get_true_type(field->get_type())->is_bool()
+        && "get" + get_cap_name(field->get_name()) == "getMessage") {
+      return;
+    }
+  }
+  out << indent() << java_override_annotation() << '\n'
+      << indent() << "public java.lang.String getMessage() {" << '\n'
+      << indent() << "  return toString();" << '\n'
+      << indent() << "}" << '\n'
+      << '\n';
 }
 
 /**
