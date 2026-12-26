@@ -109,6 +109,7 @@ check_PROGRAMS = \
 	TServerExceptionTest \
 	TMultiplexedProcessorTest \
 	TUnixSocketOptionsTest \
+	TSocketConnectInterruptTest \
 	SecurityTest \
 	SecurityFromBufferTest \
 	ZlibTest \
@@ -205,6 +206,13 @@ TServerIntegrationTest_SOURCES = \
 TServerIntegrationTest_LDADD = \
   libtestgencpp.la \
   libprocessortest.la \
+  libboosttestframework.la
+
+TSocketConnectInterruptTest_SOURCES = \
+	TSocketConnectInterruptTest.cpp
+
+TSocketConnectInterruptTest_LDADD = \
+  $(top_builddir)/lib/cpp/libthrift.la \
   libboosttestframework.la
 
 TServerExceptionTest_SOURCES = \
