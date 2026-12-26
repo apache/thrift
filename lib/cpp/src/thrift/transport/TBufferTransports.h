@@ -78,6 +78,8 @@ public:
   uint32_t readAll(uint8_t* buf, uint32_t len) {
     uint8_t* new_rBase = rBase_ + len;
     if (TDB_LIKELY(new_rBase <= rBound_)) {
+      // Same limit read() enforces; the slow path below reaches it through read().
+      checkReadBytesAvailable(budgetBoundToBuffer_ ? bufferedReadLength(len) : len);
       std::memcpy(buf, rBase_, len);
       rBase_ = new_rBase;
       return len;

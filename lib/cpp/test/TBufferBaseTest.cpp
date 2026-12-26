@@ -19,12 +19,16 @@
 
 #include <algorithm>
 #include <boost/test/unit_test.hpp>
+#include <thrift/TConfiguration.h>
 #include <thrift/transport/TBufferTransports.h>
+#include <thrift/transport/TTransportException.h>
 #include <thrift/transport/TShortReadTransport.h>
 #include <memory>
 
 using std::shared_ptr;
+using apache::thrift::TConfiguration;
 using apache::thrift::transport::TMemoryBuffer;
+using apache::thrift::transport::TTransportException;
 using apache::thrift::transport::TBufferedTransport;
 using apache::thrift::transport::TFramedTransport;
 using apache::thrift::transport::test::TShortReadTransport;
@@ -635,5 +639,51 @@ BOOST_AUTO_TEST_CASE( test_FramedTransport_Empty_Flush ) {
   BOOST_CHECK_EQUAL(buffer->getBufferAsString(), output2);
 }
 
-BOOST_AUTO_TEST_SUITE_END()
+// readAll() has a fast path that copies straight out of the buffer. It has to
+// enforce MaxMessageSize like read() does, or a caller using readAll() can
+// consume more than the configured limit from data that is already buffered.
+BOOST_AUTO_TEST_CASE(test_MemoryBuffer_ReadAll_MaxMessageSize) {
+  uint8_t src[64] = {0};
+  uint8_t dst[64];
+  auto config = std::make_shared<TConfiguration>(16);
+  TMemoryBuffer buffer(src, sizeof(src), TMemoryBuffer::OBSERVE, config);
 
+  BOOST_CHECK_THROW(buffer.read(dst, 32), TTransportException);
+  BOOST_CHECK_THROW(buffer.readAll(dst, 32), TTransportException);
+  BOOST_CHECK_EQUAL(buffer.readAll(dst, 16), 16u);
+}
+
+BOOST_AUTO_TEST_CASE(test_BufferedTransport_ReadAll_MaxMessageSize) {
+  uint8_t src[64] = {0};
+  uint8_t dst[64];
+  auto config = std::make_shared<TConfiguration>(16);
+  shared_ptr<TMemoryBuffer> under(new TMemoryBuffer(src, sizeof(src), TMemoryBuffer::COPY));
+  TBufferedTransport trans(under, config);
+
+  // The first read pulls all 64 bytes into the buffer; the second is served
+  // from it without touching the underlying transport.
+  BOOST_CHECK_EQUAL(trans.readAll(dst, 4), 4u);
+  BOOST_CHECK_THROW(trans.readAll(dst, 32), TTransportException);
+}
+
+// A framed transport charges its budget per frame, so reading everything that
+// is already inside the current frame must succeed with readAll() exactly as
+// it does with read(), even when the frame is as large as the limit.
+BOOST_AUTO_TEST_CASE(test_FramedTransport_ReadAll_WithinFrame_AtLimit) {
+  for (int useReadAll = 0; useReadAll < 2; useReadAll++) {
+    uint8_t wire[4 + 32] = {0, 0, 0, 32};
+    uint8_t dst[32];
+    auto config = std::make_shared<TConfiguration>(32);
+    shared_ptr<TMemoryBuffer> under(new TMemoryBuffer(wire, sizeof(wire), TMemoryBuffer::OBSERVE));
+    TFramedTransport trans(under, config);
+
+    BOOST_CHECK_EQUAL(trans.readAll(dst, 4), 4u);
+    if (useReadAll) {
+      BOOST_CHECK_EQUAL(trans.readAll(dst, 28), 28u);
+    } else {
+      BOOST_CHECK_EQUAL(trans.read(dst, 28), 28u);
+    }
+  }
+}
+
+BOOST_AUTO_TEST_SUITE_END()
