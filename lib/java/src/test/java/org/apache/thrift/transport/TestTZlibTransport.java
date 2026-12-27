@@ -20,7 +20,9 @@ package org.apache.thrift.transport;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.BufferedOutputStream;
 import java.io.ByteArrayInputStream;
@@ -57,6 +59,27 @@ public class TestTZlibTransport {
     TTransport trans = getTransport(countingTrans);
     trans.write(byteSequence(0, 245));
     countingTrans.close();
+    trans.close();
+  }
+
+  @Test
+  public void testIsOpenAfterClose() throws TTransportException {
+    TTransport trans = getTransport(new TMemoryBuffer(0));
+    trans.close();
+    assertFalse(trans.isOpen());
+  }
+
+  @Test
+  public void testReopenAfterClose() throws TTransportException {
+    TTransport trans = getTransport(new TMemoryBuffer(0));
+    byte[] uncompressed = byteSequence(0, 245);
+    trans.write(uncompressed);
+    trans.flush();
+    trans.close();
+    trans.open();
+    assertTrue(trans.isOpen());
+    trans.write(uncompressed);
+    trans.flush();
     trans.close();
   }
 
