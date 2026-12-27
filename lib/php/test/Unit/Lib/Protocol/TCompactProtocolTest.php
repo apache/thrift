@@ -678,7 +678,7 @@ class TCompactProtocolTest extends TestCase
 
         $this->assertSame($expectedContainers, (new ReflectionProperty($protocol, 'containers'))->getValue($protocol));
         $this->assertSame(
-            TCompactProtocol::STATE_CLEAR,
+            TCompactProtocol::STATE_CONTAINER_WRITE,
             (new ReflectionProperty($protocol, 'state'))->getValue($protocol)
         );
 
@@ -1019,40 +1019,104 @@ class TCompactProtocolTest extends TestCase
         $this->assertSame('01234567-89ab-cdef-0123-456789abcdef', $value);
     }
 
-    /**
-     * Guards THRIFT-5987: in STATE_CONTAINER_READ, readBool() previously
-     * passed its `?bool &$bool` reference straight into readByte(?int &$byte),
-     * leaving the caller's variable holding the raw int instead of bool.
-     * The fix routes through a local int and casts (bool) before assignment.
-     *
-     * @dataProvider readBoolInContainerDataProvider
-     */
     #[DataProvider('readBoolInContainerDataProvider')]
     public function testReadBoolInContainerState(int $byteOnWire, bool $expected): void
     {
-        $transport = $this->createMock(TTransport::class);
-        $protocol = new TCompactProtocol($transport);
-        (new ReflectionProperty($protocol, 'state'))->setValue($protocol, TCompactProtocol::STATE_CONTAINER_READ);
-
-        $transport
-            ->expects($this->once())
-            ->method('readAll')
-            ->with(1)
-            ->willReturn(pack('c', $byteOnWire));
-
-        $value = null;
+        // A one-element list<bool>. THRIFT-5987 also requires a bool, not the raw byte.
+        $protocol = new TCompactProtocol(new TMemoryBuffer("\x11" . chr($byteOnWire)));
+        $protocol->readListBegin($type, $size);
         $protocol->readBool($value);
+        $protocol->readListEnd();
 
-        $this->assertIsBool($value);
         $this->assertSame($expected, $value);
     }
 
     public static function readBoolInContainerDataProvider(): \Generator
     {
-        yield 'wire 0 → false' => ['byteOnWire' => 0, 'expected' => false];
-        yield 'wire 1 → true' => ['byteOnWire' => 1, 'expected' => true];
-        // Anything non-zero is truthy under PHP's (bool) cast.
-        yield 'wire 0x7f → true' => ['byteOnWire' => 0x7f, 'expected' => true];
+        yield 'legacy PHP false' => [0x00, false];
+        yield 'compact true' => [0x01, true];
+        yield 'compact false' => [0x02, false];
+        yield 'other nonzero byte' => [0x7f, false];
+    }
+
+    #[DataProvider('boolCollectionDataProvider')]
+    public function testBoolCollectionEncoding(string $kind): void
+    {
+        $transport = new TMemoryBuffer();
+        $protocol = new TCompactProtocol($transport);
+        $protocol->{"write{$kind}Begin"}(TType::BOOL, 2);
+        $protocol->writeBool(false);
+        $protocol->writeBool(true);
+        $protocol->{"write{$kind}End"}();
+
+        // Two bool elements followed by COMPACT_FALSE and COMPACT_TRUE.
+        $this->assertSame("\x21\x02\x01", $transport->getBuffer());
+
+        $protocol->{"read{$kind}Begin"}($type, $size);
+        $protocol->readBool($first);
+        $protocol->readBool($second);
+        $protocol->{"read{$kind}End"}();
+        $this->assertSame([TType::BOOL, 2, false, true], [$type, $size, $first, $second]);
+    }
+
+    public static function boolCollectionDataProvider(): \Generator
+    {
+        yield 'list' => ['List'];
+        yield 'set' => ['Set'];
+    }
+
+    public function testMapBoolFieldEncoding(): void
+    {
+        $transport = new TMemoryBuffer();
+        $protocol = new TCompactProtocol($transport);
+        $protocol->writeStructBegin('s');
+        $protocol->writeFieldBegin('bits', TType::MAP, 1);
+        $protocol->writeMapBegin(TType::I32, TType::BOOL, 2);
+        $protocol->writeI32(0);
+        $protocol->writeBool(false);
+        $protocol->writeI32(1);
+        $protocol->writeBool(true);
+        $protocol->writeMapEnd();
+        $protocol->writeFieldEnd();
+        $protocol->writeFieldStop();
+        $protocol->writeStructEnd();
+
+        // Field 1, two i32/bool pairs, STOP. Same bytes as the Python Compact writer.
+        $this->assertSame("\x1b\x02\x51\x00\x02\x02\x01\x00", $transport->getBuffer());
+
+        $protocol->readStructBegin($name);
+        $protocol->readFieldBegin($field, $type, $id);
+        $protocol->readMapBegin($keyType, $valueType, $size);
+        $this->assertSame([TType::I32, TType::BOOL, 2], [$keyType, $valueType, $size]);
+        $pairs = [];
+        for ($i = 0; $i < $size; ++$i) {
+            $protocol->readI32($key);
+            $protocol->readBool($value);
+            $pairs[$key] = $value;
+        }
+        $protocol->readMapEnd();
+        $protocol->readFieldEnd();
+        $protocol->readFieldBegin($field, $type, $id);
+        $protocol->readStructEnd();
+        $this->assertSame(TType::STOP, $type);
+        $this->assertSame([0 => false, 1 => true], $pairs);
+    }
+
+    public function testMapBoolKeyAndValueEncoding(): void
+    {
+        $transport = new TMemoryBuffer();
+        $protocol = new TCompactProtocol($transport);
+        $protocol->writeMapBegin(TType::BOOL, TType::BOOL, 1);
+        $protocol->writeBool(false);
+        $protocol->writeBool(true);
+        $protocol->writeMapEnd();
+        $this->assertSame("\x01\x11\x02\x01", $transport->getBuffer());
+
+        $protocol->readMapBegin($keyType, $valueType, $size);
+        $protocol->readBool($key);
+        $protocol->readBool($value);
+        $protocol->readMapEnd();
+        $this->assertSame([false, true], [$key, $value]);
     }
 
     #[DataProvider('writeI64DataProvider')]
