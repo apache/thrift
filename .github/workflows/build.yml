@@ -1871,7 +1871,18 @@ jobs:
         # we always use comma join as many client langs as possible, to reduce the number of jobs
         # netstd joins the smaller java,kotlin group; a group of its own would add a job per server,
         # and test.py exits 1 for rb.thin/rb.puma/rb.falcon, which share no transport with netstd
-        client_lang: ['java,kotlin,netstd', 'go,rs,cpp,py,php,nodejs,nodets,rb']
+        client_lang:
+          - 'java,kotlin,netstd'
+          - &clients 'go,rs,cpp,py,php,nodejs,nodets,rb'
+        # Share the slow Ruby server group across five runners.
+        exclude:
+          - {server_lang: rb, client_lang: *clients}
+        include:
+          - {server_lang: rb, client_lang: *clients, shard: '1/5'}
+          - {server_lang: rb, client_lang: *clients, shard: '2/5'}
+          - {server_lang: rb, client_lang: *clients, shard: '3/5'}
+          - {server_lang: rb, client_lang: *clients, shard: '4/5'}
+          - {server_lang: rb, client_lang: *clients, shard: '5/5'}
       fail-fast: false
     env:
       BUNDLE_WITH: falcon_http_server
@@ -2032,6 +2043,7 @@ jobs:
       - name: Run cross test
         env:
           THRIFT_CROSSTEST_CONCURRENCY: 4
+          THRIFT_CROSSTEST_SHARD: ${{ matrix.shard }}
         run: |
           python test/test.py \
             --retry-count 5 \
@@ -2043,6 +2055,6 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
-          name: cross-test-log_${{ matrix.server_lang }}-${{ matrix.client_lang }}
+          name: cross-test-log_${{ matrix.server_lang }}-${{ matrix.client_lang }}-${{ strategy.job-index }}
           path: test/log/
           retention-days: 3

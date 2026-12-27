@@ -76,6 +76,17 @@ def run_cross_tests(server_match, client_match, jobs, skip_known_failures, only_
         logger.debug('Skipping known failures')
         known = crossrunner.load_known_failures(TEST_DIR)
         tests = list(filter(lambda t: crossrunner.test_name(**t) not in known, tests))
+    shard = os.environ.get('THRIFT_CROSSTEST_SHARD')
+    if shard:
+        index, count = map(int, shard.split('/'))
+        if not 1 <= index <= count:
+            raise ValueError('Expected a 1-based cross-test shard such as 1/5')
+        # Collection iterates sets, so runners must agree on the order before slicing.
+        tests.sort(key=lambda t: crossrunner.test_name(**t))
+        tests = tests[index - 1::count]
+        if not tests:
+            print('No tests in shard ' + shard, file=sys.stderr)
+            return False
     if dry_run:
         return print_test_names(tests)
 
