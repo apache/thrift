@@ -930,6 +930,9 @@ jobs:
       - name: Run make check for python code
         run: make -C test/py check
 
+      - name: Run crossrunner tests
+        run: python -m unittest discover -s test/crossrunner -t test -v
+
       - name: Run make precross for python
         if: matrix.python-version == '3.12'
         run: make -C test/py precross
