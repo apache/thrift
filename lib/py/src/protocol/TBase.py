@@ -75,9 +75,7 @@ class TFrozenBase(TBase):
         if (iprot._fast_decode is not None and
                 isinstance(iprot.trans, TTransport.CReadableTransport) and
                 cls.thrift_spec is not None):
-            self = cls()
-            return iprot._fast_decode(None, iprot,
-                                      [self.__class__, self.thrift_spec])
+            return iprot._fast_decode(None, iprot, [cls, cls.thrift_spec])
         else:
             return iprot.readStruct(cls, cls.thrift_spec, True)
 
