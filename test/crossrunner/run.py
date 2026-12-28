@@ -220,7 +220,8 @@ def run_test(testdir, logdir, test_dict, max_retry, async_mode=True):
                             cl.start()
                             logger.debug('Waiting client (up to %d secs)' % test.timeout)
                             cl.wait(test.timeout)
-                            if not cl.report.maybe_false_positive() or connect_retry_count >= max_connect_retry:
+                            if (cl.returncode == 0 or connect_retry_count >= max_connect_retry or
+                                    not cl.report.maybe_false_positive()):
                                 if connect_retry_count > 0 and connect_retry_count < max_connect_retry:
                                     logger.info('[%s]: Connected after %d retry (%.2f sec each)' % (test.server.name, connect_retry_count, connect_retry_wait))
                                 # Wait for 50ms to see if server does not die at the end.
