@@ -1585,7 +1585,7 @@ jobs:
     strategy:
       matrix:
         # JRuby and TruffleRuby run threads in parallel, which CRuby's global lock does not.
-        ruby-version: ["3.1", "3.2", "3.3", "3.4", "4.0", "head", "jruby", "truffleruby"]
+        ruby-version: ["3.1", "3.2", "3.3", "3.4", "4.0", "4.1", "head", "jruby", "truffleruby"]
         skip-build-ext: [false]
         include:
           - ruby-version: "3.1"
@@ -1593,21 +1593,21 @@ jobs:
       fail-fast: false
     env:
       SKIP_BUILD_EXT: ${{ matrix.skip-build-ext && '1' || '' }}
-      BUNDLER_VERSION: ${{ case(matrix.ruby-version == 'head', '0', '2.2.34') }} # Bundler version is managed via setup-ruby action, not Bundler itself
+      BUNDLER_VERSION: ${{ case(contains(fromJSON('["4.1", "head"]'), matrix.ruby-version), '0', '2.2.34') }} # Bundler version is managed via setup-ruby action, not Bundler itself
       # thin pulls in eventmachine, which does not compile on Ruby 4.1+, JRuby or TruffleRuby
-      BUNDLE_WITHOUT: ${{ case(contains(fromJSON('["head", "jruby", "truffleruby"]'), matrix.ruby-version), 'thin_http_server', '') }}
+      BUNDLE_WITHOUT: ${{ case(contains(fromJSON('["4.1", "head", "jruby", "truffleruby"]'), matrix.ruby-version), 'thin_http_server', '') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@78c62f2208e480ce3d5ae4dfd9b9e181acf48b63 # v1.344.0
+        uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b # v1.353.0
         with:
           ruby-version: ${{ matrix.ruby-version }}
           # Old bundler used the internal constant of Pathname, that was not private due to a typo.
           # https://github.com/ruby/rubygems/pull/9529
-          bundler: ${{ case(matrix.ruby-version == 'head', 'default', 'Gemfile.lock') }}
+          bundler: ${{ case(contains(fromJSON('["4.1", "head"]'), matrix.ruby-version), 'default', 'Gemfile.lock') }}
           bundler-cache: true
           working-directory: lib/rb
 
