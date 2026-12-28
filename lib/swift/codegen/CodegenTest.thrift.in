@@ -1,0 +1,354 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements. See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership. The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License. You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied. See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+
+/**
+ * What CodegenTests/ checks and the IDL files under test/ do not cover.
+ * run-Swift-Codegen-Tests.sh generates and compiles this file as well.
+ */
+
+include "CodegenTestBase.thrift"
+
+service OnewayService {
+  oneway void notify(1: string text),
+  i32 notifications()
+}
+
+service MiddleService extends CodegenTestBase.BaseService {
+  string middle(1: string text)
+}
+
+service ExtendedService extends MiddleService {
+  i32 own()
+}
+
+service NothingAddedService extends ExtendedService {
+}
+
+service FailingService {
+  i32 fail(1: string how) throws (1: CodegenTestBase.BaseError error),
+  void failVoid(1: string how)
+}
+
+union RecursiveUnion {
+  1: i32 leaf,
+  2: RecursiveUnion nested,
+  3: list<RecursiveUnion> nestedList,
+  4: RecursiveUnionHolder holder
+}
+
+struct RecursiveUnionHolder {
+  1: RecursiveUnion value
+}
+
+/** Contains itself through a field that is required and one that is not. */
+struct RequiredChild {
+  1: required RequiredParent parent
+}
+
+struct RequiredParent {
+  1: RequiredChild child,
+  2: i32 number
+}
+
+/** The annotated field already ends the recursion. */
+struct NullableChild {
+  1: NullableParent parent
+}
+
+struct NullableParent {
+  1: NullableChild child (swift.nullable = "")
+}
+
+union Value {
+  1: i32 number,
+  2: string text,
+  3: list<i32> numbers,
+  4: CodegenTestBase.BasePoint point
+}
+
+typedef list<i32> Numbers
+typedef CodegenTestBase.BaseColor Color
+
+const list<i32> INTEGERS = [1, -2, 2147483647]
+const Numbers TYPEDEF_INTEGERS = [3, 4]
+const set<string> NAMES = ["a", "b"]
+const map<string, list<i32>> NESTED = {"x": [1, 2], "y": []}
+const set<list<i32>> NESTED_SET = [[1], [2, 3]]
+const list<CodegenTestBase.BasePoint> POINTS = [
+  {"x": 1, "color": CodegenTestBase.BaseColor.RED},
+  {"x": 2, "color": CodegenTestBase.BaseColor.DARK_GREEN}
+]
+
+const CodegenTestBase.BaseColor INCLUDED_ENUM = CodegenTestBase.BaseColor.DARK_GREEN
+const Color TYPEDEF_ENUM = CodegenTestBase.BaseColor.DARK_GREEN
+const Color ENUM_BY_NUMBER = 2
+
+const Value NUMBER_VALUE = {"number": 5}
+const list<Value> VALUES = [
+  {"text": "x"},
+  {"numbers": [1, 2]},
+  {"point": {"x": 3, "color": CodegenTestBase.BaseColor.RED}}
+]
+
+const double PI = 3.14159265358979323846
+const double THIRD = 0.3333333333333333
+const double LARGE = 1234567.891
+const double LARGEST = 1.7976931348623157e308
+const double SMALLEST = 5e-324
+const double NEGATIVE_ZERO = -0.0
+const double WHOLE = 5
+const list<double> DOUBLES = [1, 2.5, 1e100]
+
+const string QUOTES = '"say" it\'s """ "# '
+const string BACKSLASHES = "\\ \\n \\u{41} \\\\"
+const string INTERPOLATION = "\\(1 + 1) #{x} ${y} %d"
+const string LINE_BREAKS = "a\r\nb\tc\n"
+/** The bytes 01, 08, 1b and 7f: the IDL has no escapes for them. */
+const string CONTROL_CHARACTERS = ""
+const string NON_ASCII = "Grüße 日本 😀"
+const map<string, string> STRINGS = {"\\(1)": "\"\\"}
+
+const binary BINARY_TEXT = "a\\(1)\"\n"
+const binary BINARY_BYTES = "ü"
+const binary BINARY_EMPTY = ""
+/** With a capital letter, these would hide types that the generated code uses. */
+const string data = "text"
+const i32 int32 = 5
+const i32 Double = 6
+const map<binary, list<binary>> BINARIES = {"k": ["v", ""]}
+
+struct DefaultValues {
+  1: i32 number = 7,
+  2: required string text = "hey",
+  3: optional i32 optionalNumber = 8,
+  4: list<i32> numbers = [1, 2],
+  5: optional map<string, i32> optionalMap = {"a": 1},
+  6: CodegenTestBase.BasePoint point = {"x": 5, "color": CodegenTestBase.BaseColor.DARK_GREEN},
+  7: CodegenTestBase.BaseColor color = CodegenTestBase.BaseColor.DARK_GREEN,
+  8: Value value = {"text": "v"},
+  9: double ratio = 0.1,
+  10: binary bytes = "b",
+  11: uuid id = "{00112233-4455-6677-8899-aabbccddeeff}",
+  12: i32 noDefault,
+  13: optional i32 optionalNoDefault
+}
+
+struct DefaultValuesHolder {
+  1: DefaultValues values
+}
+
+struct RequiredNumber {
+  1: required i32 number
+}
+
+/** Swift does not have this value: the generated code has to do without the constant. */
+const list<RequiredNumber> NOT_IN_SWIFT = [{}]
+
+/** Values that Swift does not have: these fields have no default value there. */
+struct IncompleteDefaults {
+  1: optional Value value = {},
+  2: RequiredNumber number = {},
+  3: i32 other = 3
+}
+
+/** Its members have the names of their types. */
+struct ShadowingDefaults {
+  1: i32 Int32 = 3,
+  2: optional Value Value = {"number": 1},
+  3: CodegenTestBase.BaseColor BaseColor = CodegenTestBase.BaseColor.DARK_GREEN
+}
+
+/** Values of types from a file that CodegenTestBase.thrift includes, but not this one. */
+struct SharedDefaults {
+  1: CodegenTestBase.Tone tone = 2,
+  2: CodegenTestBase.Settings settings = {"origin": {"x": 1}, "tone": 1, "others": [{"x": 2}]}
+}
+
+/** Numbers that do not fit keep their lowest bits, as in C++. */
+struct NumbersOutOfRange {
+  1: i32 color = 0xFF00FF00,
+  2: optional i8 level = 200
+}
+
+const i16 OUT_OF_RANGE = 65535
+
+const DefaultValues ONLY_DEFAULTS = {}
+const DefaultValues SOME_DEFAULTS = {"number": 1, "optionalNoDefault": 2}
+
+service DefaultArgumentService {
+  i32 echo(1: i32 number = 7)
+}
+
+enum NoValues {
+}
+
+/** Its value 0 is not the first one. */
+enum ZeroLast {
+  ONE = 1,
+  ZERO = 0
+}
+
+struct EnumFields {
+  1: NoValues noValue,
+  2: ZeroLast zeroLast
+}
+
+/** Each struct holds 2 of the one before, so the last one has 2^20 of the first by default. */
+struct Nested0 {
+  1: i32 number,
+  2: string text = "x"
+}
+
+struct Nested1 { 1: Nested0 a, 2: Nested0 b }
+struct Nested2 { 1: Nested1 a, 2: Nested1 b }
+struct Nested3 { 1: Nested2 a, 2: Nested2 b }
+struct Nested4 { 1: Nested3 a, 2: Nested3 b }
+struct Nested5 { 1: Nested4 a, 2: Nested4 b }
+struct Nested6 { 1: Nested5 a, 2: Nested5 b }
+struct Nested7 { 1: Nested6 a, 2: Nested6 b }
+struct Nested8 { 1: Nested7 a, 2: Nested7 b }
+struct Nested9 { 1: Nested8 a, 2: Nested8 b }
+struct Nested10 { 1: Nested9 a, 2: Nested9 b }
+struct Nested11 { 1: Nested10 a, 2: Nested10 b }
+struct Nested12 { 1: Nested11 a, 2: Nested11 b }
+struct Nested13 { 1: Nested12 a, 2: Nested12 b }
+struct Nested14 { 1: Nested13 a, 2: Nested13 b }
+struct Nested15 { 1: Nested14 a, 2: Nested14 b }
+struct Nested16 { 1: Nested15 a, 2: Nested15 b }
+struct Nested17 { 1: Nested16 a, 2: Nested16 b }
+struct Nested18 { 1: Nested17 a, 2: Nested17 b }
+struct Nested19 { 1: Nested18 a, 2: Nested18 b }
+struct Nested20 { 1: Nested19 a, 2: Nested19 b }
+
+/** Two names for the same number */
+enum Level {
+  LOW = 1,
+  MINOR = 1,
+  HIGH = 2
+}
+
+const Level MINOR_LEVEL = Level.MINOR
+const map<Level, string> LEVELS = {Level.MINOR: "minor", Level.HIGH: "high"}
+
+/** In Swift, .none is also the name for the absence of an optional value. */
+enum Noise {
+  LOUD = 1,
+  NONE = 2
+}
+
+struct Party {
+  1: optional Noise Noise = Noise.NONE,
+  2: list<Noise> later = [Noise.NONE],
+  3: Level level = Level.MINOR
+}
+
+const Party QUIET_PARTY = {"Noise": Noise.NONE}
+
+struct Weekend {
+  1: Party party = {"Noise": Noise.NONE}
+}
+
+// Names that are keywords in Swift
+
+enum repeat {
+  return,
+  self,
+  init,
+  none
+}
+
+typedef repeat while
+
+struct class {
+  1: i32 return,
+  2: optional string self,
+  3: required i32 init,
+  4: i32 Type,
+  5: i32 inout,
+  6: i32 let,
+  7: i32 await,
+  8: i32 Self = 8,
+  9: optional while func = repeat.self
+}
+
+union switch {
+  1: i32 return,
+  2: string self,
+  3: class init,
+  4: while case,
+  5: i32 Type,
+  6: i32 Protocol
+}
+
+exception throw {
+  1: string default
+}
+
+const i32 self = 1
+const class protocol = {"init": 1, "inout": 2}
+const list<switch> any = [{"self": "x"}, {"init": {"init": 3}}, {"Type": 5}, {"Protocol": 6}]
+
+service protocol {
+  class return(1: class self, 2: switch inout)
+    throws (1: throw in, 2: CodegenTestBase.BaseError self),
+  i32 init(1: i32 init, 2: while let),
+  oneway void repeat(1: i32 self)
+}
+
+service import extends protocol {
+  void Type(1: i32 var)
+}
+
+/** The option safe_enums adds a case for numbers that the IDL does not define. */
+enum Status {
+  UNKNOWN = 0,
+  READY = 1
+}
+
+/** The text of comments must not become code. */
+service DocumentedService {
+  /**
+   * Adds two numbers.
+   */
+  i32 add(
+    /** The first number,
+        on two lines */
+    1: i32 first,
+    /**
+     * The second number
+     *
+     * }}} not code
+     */
+    2: i32 second)
+}
+
+union Shape {
+  1: i32 side,
+  2: i32 radius,
+  3: Shape nested
+}
+
+struct Drawing {
+  1: optional Shape Shape,
+  2: i32 number
+}
+
+struct Frame {
+  1: required Shape shape
+}

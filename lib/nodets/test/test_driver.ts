@@ -59,6 +59,11 @@ export function ThriftTestDriver(
       }),
     );
     testCases.deep.forEach(makeAsserter(assert.deepEqual));
+    testCases.deepUnordered.forEach(
+      makeAsserter(function (a, e, m) {
+        assert.deepEqual(sorted(a), sorted(e), m);
+      }),
+    );
 
     client.testMapMap(42, function (err, response) {
       var expected: typeof response = {
@@ -159,6 +164,11 @@ export function ThriftTestDriverPromise(
       }),
     );
     testCases.deep.forEach(makeAsserter(assert.deepEqual));
+    testCases.deepUnordered.forEach(
+      makeAsserter(function (a, e, m) {
+        assert.deepEqual(sorted(a), sorted(e), m);
+      }),
+    );
 
     Promise.resolve(client.testStruct(testCases.out))
       .then(function (response) {
@@ -295,4 +305,8 @@ function checkOffByOne(
   }
 
   setTimeout(TestForCompletion, retry_interval);
+}
+
+function sorted(values: number[]): number[] {
+  return values.slice().sort((a, b) => a - b);
 }

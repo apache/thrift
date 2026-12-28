@@ -1,0 +1,125 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements. See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership. The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License. You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied. See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+
+/**
+ * Names that are fine in the IDL, but that Swift, its libraries or the generated
+ * code use for something else.
+ */
+
+// Types with the names of the types that generated code uses
+
+typedef uuid UUID
+typedef i32 Int32
+typedef string CustomStringConvertible
+
+struct Data {
+  1: binary bytes,
+  2: map<string, binary> values = {"a": "b"}
+}
+
+struct String {
+  1: string text,
+  2: optional Data data,
+  3: double number
+}
+
+exception Error {
+  1: string message
+}
+
+exception Result {
+  1: i32 code
+}
+
+enum Bool {
+  NO,
+  YES
+}
+
+struct Hasher {
+  1: bool flag,
+  2: Bool choice = Bool.YES
+}
+
+struct Void {
+  1: UUID id,
+  2: Int32 number = 5
+}
+
+// Members with the names of members and variables in generated code
+
+struct Members {
+  1: string description,
+  3: i32 hash,
+  4: i32 hasher,
+  5: optional i32 String,
+  6: i32 desc,
+  7: i32 lhs,
+  8: i32 proto,
+  9: i32 read,
+  10: i32 thriftType,
+  11: string hashValue
+}
+
+struct Descriptions {
+  1: string description,
+  2: string debugDescription
+}
+
+union MemberUnion {
+  1: string description,
+  2: i32 hashValue,
+  3: i32 hasher,
+  4: i32 ret,
+  5: i32 val,
+  6: i32 String
+}
+
+/** Unions with members that have the names of their types. */
+union content {
+  1: string text,
+  2: content content,
+  3: MemberUnion MemberUnion
+}
+
+// Names that differ in the case of letters only
+
+enum Case {
+  FOO = 1,
+  foo = 2,
+  BAR = 3
+}
+
+const Case FOO_IN_CAPITALS = Case.FOO
+const Case FOO_IN_SMALL_LETTERS = Case.foo
+const i32 number = 1
+const i32 Number = 2
+/** The generator writes the first letter as a capital, but Data is a struct. */
+const string data = "x"
+
+// Arguments and exceptions with the names of variables in generated code
+
+service Arguments {
+  i32 call(1: i32 args, 2: i32 outProtocol, 3: i32 inProtocol, 4: i32 result, 5: i32 send_call,
+           6: i32 recv_call, 7: i32 transport, 8: i32 proto, 9: i32 factory, 10: i32 completion,
+           11: i32 error, 12: i32 _outProtocol,
+           13: i32 sequenceID) throws (1: Error result, 2: Result error),
+  Void nothing(1: Data data, 2: String string) throws (1: Error outProtocol),
+  oneway void notify(1: Bool completion, 2: string hashValue)
+}

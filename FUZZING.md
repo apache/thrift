@@ -23,6 +23,7 @@ We currently maintain fuzzers for the following languages:
 - Python
 - Ruby
 - Rust
+- Swift (only supported locally, and not on oss-fuzz)
 - netstd (only supported locally, and not on oss-fuzz)
 
 ## Fuzzer Types

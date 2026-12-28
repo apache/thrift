@@ -839,5 +839,7 @@
   "rs-netstd_multi-binary_buffered-ip-ssl",
   "rs-netstd_multi-binary_framed-ip-ssl",
   "rs-netstd_multic-compact_buffered-ip-ssl",
-  "rs-netstd_multic-compact_framed-ip-ssl"
+  "rs-netstd_multic-compact_framed-ip-ssl",
+  "swift-netstd_json_framed-ip",
+  "swift-netstd_multij-json_framed-ip"
 ]

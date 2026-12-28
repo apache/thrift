@@ -936,5 +936,20 @@
       "buffered"
     ],
     "workdir": "../lib/nodets/test"
+  },
+  {
+    "name": "swift",
+    "server": {
+      "command": ["TestServer"],
+      "protocols": ["binary:multi", "compact:multic", "json:multij"]
+    },
+    "client": {
+      "command": ["TestClient"],
+      "protocols": ["multi:binary", "multic:compact", "multij:json"]
+    },
+    "protocols": ["binary", "compact", "json", "multi", "multic", "multij"],
+    "transports": ["buffered", "framed"],
+    "sockets": ["ip", "domain"],
+    "workdir": "swift/CrossTests/bin"
   }
 ]
