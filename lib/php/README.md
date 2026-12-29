@@ -69,6 +69,8 @@ apcu_fetch(), apcu_store()
 
 ## 0.26.0
 
+1. `TJSONProtocol` now uses Base64 for IDL `binary` values. Upgrade the PHP library and regenerate your PHP code together. Coordinate the switch on both ends of PHP-to-PHP JSON connections. Older generated code sends raw text, which a new reader may reject or decode to different bytes. The JSON string size limit applies to the encoded value. IDL `string` fields and the Binary and Compact protocols keep their existing encoding.
+
 1. `TCurlClient::read()` returns the end of a response only once. A `read()` with nothing left to return throws a `TTransportException`, as `THttpClient::read()` does; before, every later `read()` returned the last bytes of the response again.
 
 ## 0.25.0

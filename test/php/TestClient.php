@@ -163,8 +163,16 @@ roundtrip($testClient, 'testI64', -34359738368);
 roundtrip($testClient, 'testDouble', -852.234234234);
 
 /**
- * BINARY TEST  --  TODO
+ * BINARY TEST
  */
+$binary = implode('', array_map('chr', range(0, 255)));
+print_r("testBinary(256 bytes)");
+if ($testClient->testBinary($binary) !== $binary) {
+    print_r(" *** FAILED ***\n");
+    $exitcode |= ERR_BASETYPES;
+} else {
+    print_r(" = OK\n");
+}
 
 /**
  * UUID TEST

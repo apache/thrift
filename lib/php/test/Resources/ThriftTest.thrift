@@ -26,6 +26,12 @@ union UnionOfStrings {
   2: string bb;
 }
 
+exception BinaryError {
+  1: binary detail
+  2: map<binary, binary> entries
+  3: list<binary> chunks
+}
+
 service TestService {
     void test() throws(1: ThriftTest.Xception xception);
 }

@@ -87,12 +87,12 @@ class TException extends \Exception
         $vtype = $spec['vtype'];
         $kread = $vread = null;
         if (isset(TBase::$tmethod[$ktype])) {
-            $kread = 'read' . TBase::$tmethod[$ktype];
+            $kread = ($spec['key']['binary'] ?? false) ? 'readBinary' : 'read' . TBase::$tmethod[$ktype];
         } else {
             $kspec = $spec['key'];
         }
         if (isset(TBase::$tmethod[$vtype])) {
-            $vread = 'read' . TBase::$tmethod[$vtype];
+            $vread = ($spec['val']['binary'] ?? false) ? 'readBinary' : 'read' . TBase::$tmethod[$vtype];
         } else {
             $vspec = $spec['val'];
         }
@@ -157,7 +157,7 @@ class TException extends \Exception
         $etype = $spec['etype'];
         $eread = $vread = null;
         if (isset(TBase::$tmethod[$etype])) {
-            $eread = 'read' . TBase::$tmethod[$etype];
+            $eread = ($spec['elem']['binary'] ?? false) ? 'readBinary' : 'read' . TBase::$tmethod[$etype];
         } else {
             $espec = $spec['elem'];
         }
@@ -229,7 +229,7 @@ class TException extends \Exception
                     if ($ftype == $fspec['type']) {
                         $xfer = 0;
                         if (isset(TBase::$tmethod[$ftype])) {
-                            $func = 'read' . TBase::$tmethod[$ftype];
+                            $func = ($fspec['binary'] ?? false) ? 'readBinary' : 'read' . TBase::$tmethod[$ftype];
                             $xfer += $input->$func($this->$var);
                         } else {
                             switch ($ftype) {
@@ -274,21 +274,23 @@ class TException extends \Exception
         $xfer = 0;
         $ktype = $spec['ktype'];
         $vtype = $spec['vtype'];
+        $binaryKey = $spec['key']['binary'] ?? false;
         $kwrite = $vwrite = null;
         if (isset(TBase::$tmethod[$ktype])) {
-            $kwrite = 'write' . TBase::$tmethod[$ktype];
+            $kwrite = $binaryKey ? 'writeBinary' : 'write' . TBase::$tmethod[$ktype];
         } else {
             $kspec = $spec['key'];
         }
         if (isset(TBase::$tmethod[$vtype])) {
-            $vwrite = 'write' . TBase::$tmethod[$vtype];
+            $vwrite = ($spec['val']['binary'] ?? false) ? 'writeBinary' : 'write' . TBase::$tmethod[$vtype];
         } else {
             $vspec = $spec['val'];
         }
         $xfer += $output->writeMapBegin($ktype, $vtype, count($var));
         foreach ($var as $key => $val) {
             if (isset($kwrite)) {
-                $xfer += $output->$kwrite($key);
+                // PHP converts decimal string array keys to integers.
+                $xfer += $output->$kwrite($binaryKey ? (string) $key : $key);
             } else {
                 switch ($ktype) {
                     case TType::STRUCT:
@@ -337,9 +339,10 @@ class TException extends \Exception
     {
         $xfer = 0;
         $etype = $spec['etype'];
+        $binaryElement = $spec['elem']['binary'] ?? false;
         $ewrite = null;
         if (isset(TBase::$tmethod[$etype])) {
-            $ewrite = 'write' . TBase::$tmethod[$etype];
+            $ewrite = $binaryElement ? 'writeBinary' : 'write' . TBase::$tmethod[$etype];
         } else {
             $espec = $spec['elem'];
         }
@@ -351,7 +354,7 @@ class TException extends \Exception
         foreach ($var as $key => $val) {
             $elem = $set ? $key : $val;
             if (isset($ewrite)) {
-                $xfer += $output->$ewrite($elem);
+                $xfer += $output->$ewrite($set && $binaryElement ? (string) $elem : $elem);
             } else {
                 switch ($etype) {
                     case TType::STRUCT:
@@ -393,7 +396,7 @@ class TException extends \Exception
                     $ftype = $fspec['type'];
                     $xfer += $output->writeFieldBegin($var, $ftype, $fid);
                     if (isset(TBase::$tmethod[$ftype])) {
-                        $func = 'write' . TBase::$tmethod[$ftype];
+                        $func = ($fspec['binary'] ?? false) ? 'writeBinary' : 'write' . TBase::$tmethod[$ftype];
                         $xfer += $output->$func($this->$var);
                     } else {
                         switch ($ftype) {

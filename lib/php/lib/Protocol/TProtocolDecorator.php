@@ -161,6 +161,11 @@ abstract class TProtocolDecorator extends TProtocol
         return $this->concreteProtocol->writeString($str);
     }
 
+    public function writeBinary(string $str): int
+    {
+        return $this->concreteProtocol->writeBinary($str);
+    }
+
     public function writeUuid(string $uuid): int
     {
         return $this->concreteProtocol->writeUuid($uuid);
@@ -259,6 +264,11 @@ abstract class TProtocolDecorator extends TProtocol
     public function readString(?string &$str): int
     {
         return $this->concreteProtocol->readString($str);
+    }
+
+    public function readBinary(?string &$str): int
+    {
+        return $this->concreteProtocol->readBinary($str);
     }
 
     public function readUuid(?string &$uuid): int

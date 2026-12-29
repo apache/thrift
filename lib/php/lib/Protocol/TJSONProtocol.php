@@ -647,6 +647,11 @@ class TJSONProtocol extends TProtocol
         return 0;
     }
 
+    public function writeBinary(string $str): int
+    {
+        return $this->writeString(base64_encode($str));
+    }
+
     public function writeUuid(string $uuid): int
     {
         $this->writeJSONString($uuid);
@@ -813,6 +818,18 @@ class TJSONProtocol extends TProtocol
     public function readString(?string &$str): int
     {
         $str = $this->readJSONString(false);
+
+        return 1;
+    }
+
+    public function readBinary(?string &$str): int
+    {
+        $encoded = $this->readJSONString(false);
+        $decoded = is_string($encoded) ? base64_decode($encoded, true) : false;
+        if ($decoded === false) {
+            throw new TProtocolException('Invalid Base64 data', TProtocolException::INVALID_DATA);
+        }
+        $str = $decoded;
 
         return 1;
     }
