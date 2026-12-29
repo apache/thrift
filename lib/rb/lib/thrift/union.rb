@@ -57,7 +57,7 @@ module Thrift
     end
 
     def read(iprot, remaining_depth = DEFAULT_RECURSION_DEPTH)
-      raise ProtocolException.new(ProtocolException::DEPTH_LIMIT, "Maximum recursion depth exceeded") if remaining_depth <= 0
+      raise ProtocolDepthLimitExceeded, "Maximum recursion depth exceeded" if remaining_depth <= 0
       @setfield = nil
       @value = nil
 
@@ -68,7 +68,7 @@ module Thrift
 
       _, ftype, _ = iprot.read_field_begin
       unless (ftype == Types::STOP)
-        raise ProtocolException.new(ProtocolException::INVALID_DATA, "Too many fields for union")
+        raise ProtocolInvalidData, "Too many fields for union"
       end
 
       iprot.read_struct_end
@@ -76,7 +76,7 @@ module Thrift
     end
 
     def write(oprot, remaining_depth = DEFAULT_RECURSION_DEPTH)
-      raise ProtocolException.new(ProtocolException::DEPTH_LIMIT, "Maximum recursion depth exceeded") if remaining_depth <= 0
+      raise ProtocolDepthLimitExceeded, "Maximum recursion depth exceeded" if remaining_depth <= 0
       validate
       oprot.write_struct_begin(self.class.name)
 
@@ -84,7 +84,7 @@ module Thrift
 
       field_info = struct_fields[fid]
       unless field_info
-        raise ProtocolException.new(ProtocolException::INVALID_DATA, "set_field is not valid for this union!")
+        raise ProtocolInvalidData, "set_field is not valid for this union!"
       end
 
       type = field_info[:type]

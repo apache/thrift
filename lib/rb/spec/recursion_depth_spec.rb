@@ -35,7 +35,7 @@ describe "recursion depth limit" do
     tree.write(protocol, 1)
     expect { SpecNamespace::RecTree.new.read(protocol, 1) }.not_to raise_error
 
-    expect { tree.read(binary_protocol, 0) }.to raise_error(Thrift::ProtocolException) { |error|
+    expect { tree.read(binary_protocol, 0) }.to raise_error(Thrift::ProtocolDepthLimitExceeded) { |error|
       expect(error.type).to eq(Thrift::ProtocolException::DEPTH_LIMIT)
     }
     expect { tree.write(binary_protocol, 0) }.to raise_error(Thrift::ProtocolException) { |error|

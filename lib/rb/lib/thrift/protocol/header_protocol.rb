@@ -302,10 +302,7 @@ module Thrift
       when HeaderSubprotocolID::COMPACT
         CompactProtocol.new(@header_transport)
       else
-        raise ProtocolException.new(
-          ProtocolException::INVALID_DATA,
-          "Unknown protocol ID: #{protocol_id}",
-        )
+        raise ProtocolInvalidData, "Unknown protocol ID: #{protocol_id}"
       end
     end
   end

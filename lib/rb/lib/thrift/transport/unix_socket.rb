@@ -31,12 +31,12 @@ module Thrift
     end
 
     def open
-      raise TransportException.new(TransportException::ALREADY_OPEN, "Socket already open") if open?
+      raise TransportAlreadyOpen, "Socket already open" if open?
 
       begin
         @handle = ::UNIXSocket.new(@path)
       rescue StandardError
-        raise TransportException.new(TransportException::NOT_OPEN, "Could not open UNIX socket at #{@path}")
+        raise TransportNotOpen, "Could not open UNIX socket at #{@path}"
       end
     end
 

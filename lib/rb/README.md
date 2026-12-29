@@ -350,6 +350,32 @@ one in a list, struct or union, now matches an equal one, so repeated NaNs read 
 `Set` or `Hash` become one entry. `==` still compares fields with `==`, under which a
 NaN equals nothing, and the sign and payload bits of a NaN read are not kept.
 
+You can now rescue `Thrift::TransportTimedOut` or `Thrift::ProtocolBadVersion`
+directly. Each subclass takes an optional message and sets its own numeric
+`type`. The following classes all live under `Thrift`:
+
+| Base class | Subclasses |
+| --- | --- |
+| `TransportException` | `TransportNotOpen`, `TransportAlreadyOpen`, `TransportTimedOut`, `TransportEndOfFile`, `TransportNegativeSize`, `TransportSizeLimitExceeded`, `TransportUnknownError` |
+| `ProtocolException` | `ProtocolInvalidData`, `ProtocolNegativeSize`, `ProtocolSizeLimitExceeded`, `ProtocolBadVersion`, `ProtocolNotImplemented`, `ProtocolDepthLimitExceeded`, `ProtocolUnknownError` |
+
+The subclasses follow the existing numeric codes. For example, `FramedTransport`
+reports an oversized frame as `UNKNOWN`, so it raises
+`TransportUnknownError`. Rescuing `TransportSizeLimitExceeded` won't catch it.
+
+Rescuing either base class still catches all its subclasses. Use
+`e.is_a?(Thrift::TransportException)` instead of `e.class == Thrift::TransportException`.
+Calling `Thrift::TransportException.new(type, message)` still creates a base
+exception. For a subclass, use `e.class.new(message)`. Passing both `type` and
+`message` to a subclass raises `ArgumentError`.
+
+Logs and Ruby `Marshal` dumps use the subclass names, which older versions of
+the gem don't define. The Thrift wire format hasn't changed.
+
+Upgrade the Ruby runtime before regenerating code. New validators raise
+`Thrift::ProtocolInvalidData` for missing required fields and unset unions.
+Older generated code still raises `Thrift::ProtocolException` with type `INVALID_DATA`.
+
 Generated structs and unions no longer check enum fields against the enum's
 `VALID_VALUES`, so adding a value to an enum no longer breaks older readers. A field
 read with a value its IDL does not define keeps the Integer and writes it back

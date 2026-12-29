@@ -163,7 +163,7 @@ module Thrift
       version = read_i32
       if version < 0
         if (version & VERSION_MASK != VERSION_1)
-          raise ProtocolException.new(ProtocolException::BAD_VERSION, "Missing version identifier")
+          raise ProtocolBadVersion, "Missing version identifier"
         end
         type = version & TYPE_MASK
         name = read_string
@@ -171,7 +171,7 @@ module Thrift
         [name, type, seqid]
       else
         if strict_read
-          raise ProtocolException.new(ProtocolException::BAD_VERSION, "No version identifier, old protocol client?")
+          raise ProtocolBadVersion, "No version identifier, old protocol client?"
         end
         check_string_size(version)
         name = Bytes.convert_to_string(trans.read_all(version))
@@ -197,21 +197,21 @@ module Thrift
       ktype = read_byte
       vtype = read_byte
       size = read_i32
-      raise ProtocolException.new(ProtocolException::NEGATIVE_SIZE, "Negative size") unless size >= 0
+      raise ProtocolNegativeSize, "Negative size" unless size >= 0
       [ktype, vtype, size]
     end
 
     def read_list_begin
       etype = read_byte
       size = read_i32
-      raise ProtocolException.new(ProtocolException::NEGATIVE_SIZE, "Negative size") unless size >= 0
+      raise ProtocolNegativeSize, "Negative size" unless size >= 0
       [etype, size]
     end
 
     def read_set_begin
       etype = read_byte
       size = read_i32
-      raise ProtocolException.new(ProtocolException::NEGATIVE_SIZE, "Negative size") unless size >= 0
+      raise ProtocolNegativeSize, "Negative size" unless size >= 0
       [etype, size]
     end
 
@@ -274,7 +274,7 @@ module Thrift
         check_string_size(size)
         trans.read_all(size)
       else
-        raise ProtocolException.new(ProtocolException::NEGATIVE_SIZE, "Negative size")
+        raise ProtocolNegativeSize, "Negative size"
       end
     end
 

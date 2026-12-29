@@ -276,7 +276,7 @@ VALUE rb_thrift_binary_proto_write_binary(VALUE self, VALUE buf) {
 
 VALUE rb_thrift_binary_proto_write_uuid(VALUE self, VALUE uuid) {
   if (NIL_P(uuid) || TYPE(uuid) != T_STRING) {
-    rb_exc_raise(get_protocol_exception(INT2FIX(PROTOERR_INVALID_DATA), rb_str_new2("UUID must be a string")));
+    rb_raise(protocol_invalid_data, "UUID must be a string");
   }
 
   VALUE trans = GET_TRANSPORT(self);
@@ -287,7 +287,7 @@ VALUE rb_thrift_binary_proto_write_uuid(VALUE self, VALUE uuid) {
   // Parse UUID string (format: "550e8400-e29b-41d4-a716-446655440000")
   // Expected length: 36 characters (32 hex + 4 hyphens)
   if (len != 36 || str[8] != '-' || str[13] != '-' || str[18] != '-' || str[23] != '-') {
-    rb_exc_raise(get_protocol_exception(INT2FIX(PROTOERR_INVALID_DATA), rb_str_new2("Invalid UUID format")));
+    rb_raise(protocol_invalid_data, "Invalid UUID format");
   }
 
   // Parse hex string to bytes using direct conversion, skipping hyphens
@@ -307,7 +307,7 @@ VALUE rb_thrift_binary_proto_write_uuid(VALUE self, VALUE uuid) {
   }
 
   if (byte_idx != 16) {
-    rb_exc_raise(get_protocol_exception(INT2FIX(PROTOERR_INVALID_DATA), rb_str_new2("Invalid UUID format")));
+    rb_raise(protocol_invalid_data, "Invalid UUID format");
   }
 
   WRITE(trans, bytes, 16);
@@ -428,14 +428,14 @@ VALUE rb_thrift_binary_proto_read_message_begin(VALUE self) {
 
   if (version < 0) {
     if ((version & VERSION_MASK) != VERSION_1) {
-      rb_exc_raise(get_protocol_exception(INT2FIX(PROTOERR_BAD_VERSION), rb_str_new2("Missing version identifier")));
+      rb_raise(protocol_bad_version, "Missing version identifier");
     }
     type = version & TYPE_MASK;
     name = rb_thrift_binary_proto_read_string(self);
     seqid = rb_thrift_binary_proto_read_i32(self);
   } else {
     if (strict_read == Qtrue) {
-      rb_exc_raise(get_protocol_exception(INT2FIX(PROTOERR_BAD_VERSION), rb_str_new2("No version identifier, old protocol client?")));
+      rb_raise(protocol_bad_version, "No version identifier, old protocol client?");
     }
     CHECK_STRING_SIZE(self, version);
     name = convert_to_string(READ(self, version));
@@ -458,7 +458,7 @@ VALUE rb_thrift_binary_proto_read_field_begin(VALUE self) {
 
 #define CHECK_NEGATIVE_SIZE(size) \
   if (RB_UNLIKELY((size) < 0)) { \
-    rb_exc_raise(get_protocol_exception(INT2FIX(PROTOERR_NEGATIVE_SIZE), rb_str_new2("Negative size"))); \
+    rb_raise(protocol_negative_size, "Negative size"); \
   }
 
 VALUE rb_thrift_binary_proto_read_map_begin(VALUE self) {

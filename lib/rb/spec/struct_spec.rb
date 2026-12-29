@@ -673,7 +673,7 @@ describe "Struct" do
     it "validates before writing" do
       transport = Thrift::MemoryBufferTransport.new
 
-      expect { Thrift::Test::SingleMapTestStruct.new.write(Thrift::BinaryProtocol.new(transport)) }.to raise_error(Thrift::ProtocolException, "Required field i32_map is unset!")
+      expect { Thrift::Test::SingleMapTestStruct.new.write(Thrift::BinaryProtocol.new(transport)) }.to raise_error(Thrift::ProtocolInvalidData, "Required field i32_map is unset!")
       expect(transport.available).to eq(0)
     end
 

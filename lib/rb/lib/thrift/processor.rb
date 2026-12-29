@@ -79,11 +79,11 @@ module Thrift
       begin
         send("process_#{name}", seqid, iprot, oprot)
       rescue ArgumentProtocolException => e
-        on_error.call(e, :malformed_request) if on_error
+        on_error.call(e.cause, :malformed_request) if on_error
         x = ApplicationException.new(ApplicationException::PROTOCOL_ERROR, e.message)
         write_error(x, oprot, name, seqid)
       rescue ArgumentTransportException => e
-        on_error.call(e, :malformed_request) if on_error
+        on_error.call(e.cause, :malformed_request) if on_error
         log_error(e.cause)
         x = ApplicationException.new(ApplicationException::INTERNAL_ERROR, "Internal error")
         write_error(x, oprot, name, seqid)

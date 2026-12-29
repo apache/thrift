@@ -433,7 +433,7 @@ describe Thrift::CompactProtocol do
       trans = Thrift::MemoryBufferTransport.new(bytes.pack("C*"))
       proto = Thrift::CompactProtocol.new(trans)
 
-      expect { proto.read_message_begin }.to raise_error(Thrift::ProtocolException, expected_message) do |error|
+      expect { proto.read_message_begin }.to raise_error(Thrift::ProtocolBadVersion, expected_message) do |error|
         expect(error.type).to eq(Thrift::ProtocolException::BAD_VERSION)
       end
     end
@@ -447,7 +447,7 @@ describe Thrift::CompactProtocol do
       trans = Thrift::MemoryBufferTransport.new(bytes.pack("C*"))
       proto = Thrift::CompactProtocol.new(trans)
 
-      expect { proto.public_send(reader_method) }.to raise_error(Thrift::ProtocolException, "Unknown compact type: 14") do |error|
+      expect { proto.public_send(reader_method) }.to raise_error(Thrift::ProtocolInvalidData, "Unknown compact type: 14") do |error|
         expect(error.type).to eq(Thrift::ProtocolException::INVALID_DATA)
       end
     end
@@ -476,7 +476,7 @@ describe Thrift::CompactProtocol do
         trans = Thrift::MemoryBufferTransport.new(bytes.pack("C*"))
         proto = Thrift::CompactProtocol.new(trans)
 
-        expect { proto.public_send(reader_method) }.to raise_error(Thrift::ProtocolException, "Container size limit exceeded") do |error|
+        expect { proto.public_send(reader_method) }.to raise_error(Thrift::ProtocolSizeLimitExceeded, "Container size limit exceeded") do |error|
           expect(error.type).to eq(Thrift::ProtocolException::SIZE_LIMIT)
         end
       end

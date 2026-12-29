@@ -58,7 +58,7 @@ module Thrift
     end
 
     def read(len)
-      raise TransportException.new(TransportException::NEGATIVE_SIZE, "Negative size") unless len >= 0
+      raise TransportNegativeSize, "Negative size" unless len >= 0
 
       rest = @buf.bytesize - @index
       data = @buf.slice(@index, len < rest ? len : rest)
@@ -66,19 +66,19 @@ module Thrift
       @index = @buf.size if @index > @buf.size
       compact_buffer if @index >= @compact_at
       if data.size < len
-        raise TransportException.new(TransportException::END_OF_FILE, "Not enough bytes remain in buffer")
+        raise TransportEndOfFile, "Not enough bytes remain in buffer"
       end
       data
     end
 
     def read_all(size)
-      raise TransportException.new(TransportException::NEGATIVE_SIZE, "Negative size") unless size >= 0
+      raise TransportNegativeSize, "Negative size" unless size >= 0
 
       read(size)
     end
 
     def read_byte
-      raise TransportException.new(TransportException::END_OF_FILE, "Not enough bytes remain in buffer") if @index >= @buf.size
+      raise TransportEndOfFile, "Not enough bytes remain in buffer" if @index >= @buf.size
       val = Bytes.get_string_byte(@buf, @index)
       @index += 1
       compact_buffer if @index >= @compact_at
@@ -88,7 +88,7 @@ module Thrift
     def read_into_buffer(buffer, size)
       i = 0
       while i < size
-        raise TransportException.new(TransportException::END_OF_FILE, "Not enough bytes remain in buffer") if @index >= @buf.size
+        raise TransportEndOfFile, "Not enough bytes remain in buffer" if @index >= @buf.size
 
         # The read buffer has some data now, so copy bytes over to the output buffer.
         byte = Bytes.get_string_byte(@buf, @index)

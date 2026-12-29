@@ -35,7 +35,7 @@ module Thrift
     attr_writer :on_read # :nodoc:
 
     def open
-      raise TransportException.new(TransportException::ALREADY_OPEN, "Socket already open") if open?
+      raise TransportAlreadyOpen, "Socket already open" if open?
 
       deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + @timeout unless @timeout.nil? || @timeout == 0
       @handle = connect_socket(deadline)
@@ -48,7 +48,7 @@ module Thrift
     end
 
     def write(str)
-      raise TransportException.new(TransportException::NOT_OPEN, "closed stream") unless open?
+      raise TransportNotOpen, "closed stream" unless open?
       str = Bytes.force_binary_encoding(str)
       begin
         if @timeout.nil? || @timeout == 0
@@ -74,12 +74,12 @@ module Thrift
         raise
       rescue StandardError => e
         close
-        raise TransportException.new(TransportException::NOT_OPEN, e.message)
+        raise TransportNotOpen, e.message
       end
     end
 
     def read(sz)
-      raise TransportException.new(TransportException::NOT_OPEN, "closed stream") unless open?
+      raise TransportNotOpen, "closed stream" unless open?
 
       @on_read&.call(true)
       # Ask the handle for at most one chunk; read_all calls read again for the
@@ -115,10 +115,10 @@ module Thrift
         raise
       rescue StandardError => e
         close
-        raise TransportException.new(TransportException::NOT_OPEN, e.message)
+        raise TransportNotOpen, e.message
       end
       if data.nil? || data.length == 0
-        raise TransportException.new(TransportException::UNKNOWN, "Socket: Could not read #{sz} bytes from #{@desc}")
+        raise TransportUnknownError, "Socket: Could not read #{sz} bytes from #{@desc}"
       end
       @on_read&.call(false)
       data
@@ -132,7 +132,7 @@ module Thrift
     # buffer's contents with the bytes and returns it, instead of a new string.
     # Any error closes the socket and raises a TransportException.
     def read_nonblock(sz, buffer = nil)
-      raise TransportException.new(TransportException::NOT_OPEN, "closed stream") unless open?
+      raise TransportNotOpen, "closed stream" unless open?
 
       want = [sz, READ_CHUNK_SIZE].min
       data = @handle.read_nonblock(want, buffer, exception: false)
@@ -150,7 +150,7 @@ module Thrift
       raise
     rescue StandardError => e
       close
-      raise TransportException.new(TransportException::NOT_OPEN, e.message)
+      raise TransportNotOpen, e.message
     end
 
     def close
@@ -178,7 +178,7 @@ module Thrift
         begin
           socket = if deadline
             remaining = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
-            raise TransportException.new(TransportException::TIMED_OUT, "Socket: Timed out opening connection to #{@desc}") if remaining <= 0
+            raise TransportTimedOut, "Socket: Timed out opening connection to #{@desc}" if remaining <= 0
 
             addrinfo.connect(timeout: remaining)
           else
@@ -203,18 +203,18 @@ module Thrift
       return connected_socket if connected_socket
 
       if last_error.is_a?(Errno::ETIMEDOUT)
-        raise TransportException.new(TransportException::TIMED_OUT, "Socket: Timed out opening connection to #{@desc}")
+        raise TransportTimedOut, "Socket: Timed out opening connection to #{@desc}"
       end
 
       if deadline && deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC) <= 0
-        raise TransportException.new(TransportException::TIMED_OUT, "Socket: Timed out opening connection to #{@desc}")
+        raise TransportTimedOut, "Socket: Timed out opening connection to #{@desc}"
       end
 
-      raise TransportException.new(TransportException::NOT_OPEN, "Could not connect to #{@desc}"), cause: last_error
+      raise TransportNotOpen, "Could not connect to #{@desc}", cause: last_error
     rescue TransportException
       raise
     rescue StandardError
-      raise TransportException.new(TransportException::NOT_OPEN, "Could not connect to #{@desc}")
+      raise TransportNotOpen, "Could not connect to #{@desc}"
     end
 
     def close_socket(socket)
@@ -241,9 +241,9 @@ module Thrift
         if remaining <= 0
           case operation
           when :read
-            raise TransportException.new(TransportException::TIMED_OUT, "Socket: Timed out reading #{sz} bytes from #{@desc}")
+            raise TransportTimedOut, "Socket: Timed out reading #{sz} bytes from #{@desc}"
           when :write
-            raise TransportException.new(TransportException::TIMED_OUT, "Socket: Timed out writing #{sz} bytes to #{@desc}")
+            raise TransportTimedOut, "Socket: Timed out writing #{sz} bytes to #{@desc}"
           end
         end
 

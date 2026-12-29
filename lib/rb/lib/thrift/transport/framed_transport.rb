@@ -146,15 +146,12 @@ module Thrift
     def read_frame
       clear_consumed_read_buffer if @index >= @rbuf.size
       sz = @transport.read_all(4).unpack1("N")
-      raise TransportException.new(TransportException::END_OF_FILE, "Cannot read from a zero-length frame") if sz == 0
+      raise TransportEndOfFile, "Cannot read from a zero-length frame" if sz == 0
 
       # Checked before the read, not after: read_all accumulates whatever the
       # four bytes declare while the peer decides how much of it to send.
       if sz > @max_frame_size
-        raise TransportException.new(
-          TransportException::UNKNOWN,
-          "Frame size #{sz} exceeds maximum #{@max_frame_size}",
-        )
+        raise TransportUnknownError, "Frame size #{sz} exceeds maximum #{@max_frame_size}"
       end
 
       @rbuf = @transport.read_all(sz)

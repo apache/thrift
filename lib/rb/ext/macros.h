@@ -30,8 +30,8 @@
   do { \
     VALUE max_string_size_ = rb_ivar_get(obj, max_string_size_ivar_id); \
     if (!NIL_P(max_string_size_) && RB_UNLIKELY((long long)(size) > NUM2LL(max_string_size_))) { \
-      rb_exc_raise(get_protocol_exception(INT2FIX(PROTOERR_SIZE_LIMIT), \
-        rb_sprintf("String size %lld larger than the maximum %lld", (long long)(size), NUM2LL(max_string_size_)))); \
+      rb_raise(protocol_size_limit_exceeded, "String size %lld larger than the maximum %lld", \
+               (long long)(size), NUM2LL(max_string_size_)); \
     } \
   } while (0)
 

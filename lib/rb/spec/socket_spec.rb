@@ -181,7 +181,7 @@ describe "Socket" do
       allow(Process).to receive(:clock_gettime).and_call_original
       expect(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC).and_return(100.0, 100.0, 101.0)
 
-      expect { socket.read_all(2) }.to raise_error(Thrift::TransportException) { |error|
+      expect { socket.read_all(2) }.to raise_error(Thrift::TransportTimedOut) { |error|
         expect(error.type).to eq(Thrift::TransportException::TIMED_OUT)
       }
       expect(socket).not_to be_open

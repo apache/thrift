@@ -23,6 +23,7 @@
 #include <binary_protocol_accelerated.h>
 #include <compact_protocol.h>
 #include <memory_buffer.h>
+#include <protocol.h>
 
 // cached classes/modules
 VALUE rb_cSet;
@@ -112,16 +113,6 @@ VALUE value_sym;
 VALUE element_sym;
 VALUE class_sym;
 VALUE binary_sym;
-VALUE protocol_exception_class;
-
-// protocol errors
-int PROTOERR_UNKNOWN;
-int PROTOERR_INVALID_DATA;
-int PROTOERR_NEGATIVE_SIZE;
-int PROTOERR_SIZE_LIMIT;
-int PROTOERR_BAD_VERSION;
-int PROTOERR_NOT_IMPLEMENTED;
-int PROTOERR_DEPTH_LIMIT;
 
 // cppcheck-suppress unusedFunction
 RUBY_FUNC_EXPORTED void Init_thrift_native(void) {
@@ -137,9 +128,6 @@ RUBY_FUNC_EXPORTED void Init_thrift_native(void) {
 
   rb_cSet = rb_const_get(rb_cObject, rb_intern("Set"));
   rb_global_variable(&rb_cSet);
-
-  protocol_exception_class = rb_const_get(thrift_module, rb_intern("ProtocolException"));
-  rb_global_variable(&protocol_exception_class);
 
   // Init ttype constants
   TTYPE_BOOL = FIX2INT(rb_const_get(thrift_types_module, rb_intern("BOOL")));
@@ -223,15 +211,6 @@ RUBY_FUNC_EXPORTED void Init_thrift_native(void) {
   class_sym = ID2SYM(rb_intern("class"));
   binary_sym = ID2SYM(rb_intern("binary"));
 
-  // protocol errors
-  PROTOERR_UNKNOWN = FIX2INT(rb_const_get(protocol_exception_class, rb_intern("UNKNOWN")));
-  PROTOERR_INVALID_DATA = FIX2INT(rb_const_get(protocol_exception_class, rb_intern("INVALID_DATA")));
-  PROTOERR_NEGATIVE_SIZE = FIX2INT(rb_const_get(protocol_exception_class, rb_intern("NEGATIVE_SIZE")));
-  PROTOERR_SIZE_LIMIT = FIX2INT(rb_const_get(protocol_exception_class, rb_intern("SIZE_LIMIT")));
-  PROTOERR_BAD_VERSION = FIX2INT(rb_const_get(protocol_exception_class, rb_intern("BAD_VERSION")));
-  PROTOERR_NOT_IMPLEMENTED = FIX2INT(rb_const_get(protocol_exception_class, rb_intern("NOT_IMPLEMENTED")));
-  PROTOERR_DEPTH_LIMIT = FIX2INT(rb_const_get(protocol_exception_class, rb_intern("DEPTH_LIMIT")));
-
   rb_global_variable(&type_sym);
   rb_global_variable(&name_sym);
   rb_global_variable(&key_sym);
@@ -240,6 +219,7 @@ RUBY_FUNC_EXPORTED void Init_thrift_native(void) {
   rb_global_variable(&class_sym);
   rb_global_variable(&binary_sym);
 
+  Init_protocol();
   Init_struct();
   Init_binary_protocol_accelerated();
   Init_compact_protocol();

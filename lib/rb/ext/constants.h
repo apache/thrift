@@ -101,13 +101,3 @@ extern VALUE thrift_module;
 extern VALUE thrift_types_module;
 extern VALUE thrift_bytes_module;
 extern VALUE class_thrift_protocol;
-extern VALUE protocol_exception_class;
-
-// protocol errors
-extern int PROTOERR_UNKNOWN;
-extern int PROTOERR_INVALID_DATA;
-extern int PROTOERR_NEGATIVE_SIZE;
-extern int PROTOERR_SIZE_LIMIT;
-extern int PROTOERR_BAD_VERSION;
-extern int PROTOERR_NOT_IMPLEMENTED;
-extern int PROTOERR_DEPTH_LIMIT;

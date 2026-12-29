@@ -42,6 +42,48 @@ module Thrift
     end
   end
 
+  class ProtocolUnknownError < ProtocolException
+    def initialize(message = nil)
+      super(ProtocolException::UNKNOWN, message)
+    end
+  end
+
+  class ProtocolInvalidData < ProtocolException
+    def initialize(message = nil)
+      super(ProtocolException::INVALID_DATA, message)
+    end
+  end
+
+  class ProtocolNegativeSize < ProtocolException
+    def initialize(message = nil)
+      super(ProtocolException::NEGATIVE_SIZE, message)
+    end
+  end
+
+  class ProtocolSizeLimitExceeded < ProtocolException
+    def initialize(message = nil)
+      super(ProtocolException::SIZE_LIMIT, message)
+    end
+  end
+
+  class ProtocolBadVersion < ProtocolException
+    def initialize(message = nil)
+      super(ProtocolException::BAD_VERSION, message)
+    end
+  end
+
+  class ProtocolNotImplemented < ProtocolException
+    def initialize(message = nil)
+      super(ProtocolException::NOT_IMPLEMENTED, message)
+    end
+  end
+
+  class ProtocolDepthLimitExceeded < ProtocolException
+    def initialize(message = nil)
+      super(ProtocolException::DEPTH_LIMIT, message)
+    end
+  end
+
   class BaseProtocol
     MAX_CONTAINER_SIZE = (1 << 31) - 1
 
@@ -68,7 +110,7 @@ module Thrift
       max = @max_string_size
       return if max.nil? || size <= max
 
-      raise ProtocolException.new(ProtocolException::SIZE_LIMIT, "String size #{size} larger than the maximum #{max}")
+      raise ProtocolSizeLimitExceeded, "String size #{size} larger than the maximum #{max}"
     end
 
     def self.validate_max_string_size(max_string_size)
@@ -370,7 +412,7 @@ module Thrift
     end
 
     def skip(type, max_depth = 64)
-      raise ProtocolException.new(ProtocolException::DEPTH_LIMIT, "Maximum skip depth exceeded") if max_depth <= 0
+      raise ProtocolDepthLimitExceeded, "Maximum skip depth exceeded" if max_depth <= 0
       case type
       when Types::BOOL
         read_bool
@@ -420,13 +462,13 @@ module Thrift
         end
         read_list_end
       else
-        raise ProtocolException.new(ProtocolException::INVALID_DATA, "Invalid data")
+        raise ProtocolInvalidData, "Invalid data"
       end
     end
 
     def validate_container_size(size)
-      raise ProtocolException.new(ProtocolException::NEGATIVE_SIZE, "Negative size") unless size >= 0
-      raise ProtocolException.new(ProtocolException::SIZE_LIMIT, "Container size limit exceeded") if size > MAX_CONTAINER_SIZE
+      raise ProtocolNegativeSize, "Negative size" unless size >= 0
+      raise ProtocolSizeLimitExceeded, "Container size limit exceeded" if size > MAX_CONTAINER_SIZE
     end
 
     def to_s

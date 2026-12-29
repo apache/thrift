@@ -321,7 +321,7 @@ describe "Union" do
 
     it "should raise when validating unset union" do
       union = SpecNamespace::My_union.new
-      expect { union.validate }.to raise_error(Thrift::ProtocolException, "Union fields are not set.") { |error|
+      expect { union.validate }.to raise_error(Thrift::ProtocolInvalidData, "Union fields are not set.") { |error|
         expect(error.type).to eq(Thrift::ProtocolException::INVALID_DATA)
       }
 
