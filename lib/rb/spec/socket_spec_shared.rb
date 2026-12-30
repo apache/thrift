@@ -47,6 +47,12 @@ shared_examples_for "a socket rejecting duplicate opens" do
 end
 
 shared_examples_for "a socket" do
+  # Other threads may call IO.select too, so the examples replace only the calls
+  # that wait for @handle.
+  before(:each) do
+    allow(IO).to receive(:select).and_call_original
+  end
+
   it "should open a socket" do
     expect(@socket.open).to eq(@handle)
   end
@@ -134,14 +140,7 @@ shared_examples_for "a socket" do
     @socket.timeout = 3
     @socket.open
     expect(@handle).to receive(:read_nonblock).with(17).and_raise(IO::EAGAINWaitReadable)
-    expect(IO).to receive(:select) do |rd, wr, err, timeout|
-      expect(rd).to eq([@handle])
-      expect(wr).to be_nil
-      expect(err).to be_nil
-      expect(timeout).to be > 0
-      expect(timeout).to be <= 3
-      [[@handle], [], []]
-    end
+    expect(IO).to receive(:select).with([@handle], nil, nil, (a_value > 0).and(a_value <= 3)).and_return([[@handle], [], []])
     expect(@handle).to receive(:read_nonblock).with(17).and_return("test data")
     expect(@socket.read(17)).to eq("test data")
   end
@@ -164,14 +163,7 @@ shared_examples_for "a socket" do
         5
       end
     end
-    expect(IO).to receive(:select) do |rd, wr, err, timeout|
-      expect(rd).to be_nil
-      expect(wr).to eq([@handle])
-      expect(err).to be_nil
-      expect(timeout).to be > 0
-      expect(timeout).to be <= 3
-      [[], [@handle], []]
-    end
+    expect(IO).to receive(:select).with(nil, [@handle], nil, (a_value > 0).and(a_value <= 3)).and_return([[], [@handle], []])
     expect(@socket.write("test data")).to eq(9)
   end
 
@@ -179,7 +171,7 @@ shared_examples_for "a socket" do
     @socket.timeout = 0.5
     @socket.open
     expect(@handle).to receive(:read_nonblock).with(17).and_raise(IO::EAGAINWaitReadable)
-    expect(IO).to(receive(:select).once do
+    expect(IO).to(receive(:select).with([@handle], nil, nil, (a_value > 0).and(a_value <= 0.5)).once do
       sleep(0.6)
       nil
     end)
@@ -190,7 +182,7 @@ shared_examples_for "a socket" do
     @socket.timeout = 0.5
     @socket.open
     expect(@handle).to receive(:write_nonblock).with("test data").and_raise(IO::EAGAINWaitWritable)
-    expect(IO).to(receive(:select).once do
+    expect(IO).to(receive(:select).with(nil, [@handle], nil, (a_value > 0).and(a_value <= 0.5)).once do
       sleep(0.6)
       nil
     end)
@@ -246,14 +238,7 @@ shared_examples_for "a socket" do
     @socket.open
 
     expect(@handle).to receive(:read_nonblock).with(4).ordered.and_raise(IO::EAGAINWaitReadable)
-    expect(IO).to receive(:select).once.ordered do |rd, wr, err, timeout|
-      expect(rd).to eq([@handle])
-      expect(wr).to be_nil
-      expect(err).to be_nil
-      expect(timeout).to be > 0
-      expect(timeout).to be <= 1
-      [[@handle], [], []]
-    end
+    expect(IO).to receive(:select).with([@handle], nil, nil, (a_value > 0).and(a_value <= 1)).once.ordered.and_return([[@handle], [], []])
     expect(@handle).to receive(:read_nonblock).with(4).ordered.and_return("ABCD")
     expect(@handle).to receive(:read_nonblock).with(5).ordered.and_return("12345")
 
@@ -265,7 +250,8 @@ shared_examples_for "a socket" do
     @socket.timeout = nil
     @socket.open
 
-    expect(IO).not_to receive(:select)
+    expect(IO).not_to receive(:select).with([@handle], any_args)
+    expect(IO).not_to receive(:select).with(anything, [@handle], any_args)
     expect(@handle).not_to receive(:read_nonblock)
     expect(@handle).to receive(:readpartial).with(4).ordered.and_return("ABCD")
     expect(@handle).to receive(:readpartial).with(5).ordered.and_return("12345")
