@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <boost/test/unit_test.hpp>
+#include <cstdint>
 #include <thrift/transport/TBufferTransports.h>
 #include <thrift/transport/TShortReadTransport.h>
 #include <memory>
@@ -28,6 +29,8 @@ using apache::thrift::transport::TMemoryBuffer;
 using apache::thrift::transport::TBufferedTransport;
 using apache::thrift::transport::TFramedTransport;
 using apache::thrift::transport::test::TShortReadTransport;
+using apache::thrift::transport::TBufferBase;
+using apache::thrift::transport::TTransportException;
 using std::string;
 
 // Shamelessly copied from ZlibTransport.  TODO: refactor.
@@ -633,6 +636,47 @@ BOOST_AUTO_TEST_CASE( test_FramedTransport_Empty_Flush ) {
   trans.flush();
   trans.flush();
   BOOST_CHECK_EQUAL(buffer->getBufferAsString(), output2);
+}
+
+// A TBufferBase whose read and write buffers sit at the very top of the
+// address space, so that "base + len" would wrap around for a large len.
+// The buffers are never dereferenced unless the fast path wrongly accepts
+// the request; the slow paths only count how often they were taken.
+class TTopOfAddressSpaceBuffer : public TBufferBase {
+public:
+  TTopOfAddressSpaceBuffer() : readSlowCalls(0), writeSlowCalls(0) {
+    uint8_t* top = reinterpret_cast<uint8_t*>(UINTPTR_MAX - 15);
+    setReadBuffer(top, 8);
+    setWriteBuffer(top, 8);
+  }
+
+  int readSlowCalls;
+  int writeSlowCalls;
+
+protected:
+  uint32_t readSlow(uint8_t*, uint32_t) override {
+    ++readSlowCalls;
+    return 0;
+  }
+  void writeSlow(const uint8_t*, uint32_t) override { ++writeSlowCalls; }
+  const uint8_t* borrowSlow(uint8_t*, uint32_t*) override { return nullptr; }
+};
+
+BOOST_AUTO_TEST_CASE(test_BufferBase_Large_Len_Takes_Slow_Path) {
+  // 64 bytes do not fit in the 8 buffered bytes; rBase_ + 64 would wrap.
+  uint8_t buf[64];
+
+  TTopOfAddressSpaceBuffer readTrans;
+  BOOST_CHECK_EQUAL(readTrans.read(buf, sizeof(buf)), 0u);
+  BOOST_CHECK_EQUAL(readTrans.readSlowCalls, 1);
+
+  TTopOfAddressSpaceBuffer readAllTrans;
+  BOOST_CHECK_THROW(readAllTrans.readAll(buf, sizeof(buf)), TTransportException);
+  BOOST_CHECK_EQUAL(readAllTrans.readSlowCalls, 1);
+
+  TTopOfAddressSpaceBuffer writeTrans;
+  writeTrans.write(buf, sizeof(buf));
+  BOOST_CHECK_EQUAL(writeTrans.writeSlowCalls, 1);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

@@ -63,10 +63,9 @@ public:
    */
   uint32_t read(uint8_t* buf, uint32_t len) {
     checkReadBytesAvailable(budgetBoundToBuffer_ ? bufferedReadLength(len) : len);
-    uint8_t* new_rBase = rBase_ + len;
-    if (TDB_LIKELY(new_rBase <= rBound_)) {
+    if (TDB_LIKELY(len <= static_cast<size_t>(rBound_ - rBase_))) {
       std::memcpy(buf, rBase_, len);
-      rBase_ = new_rBase;
+      rBase_ += len;
       return len;
     }
     return readSlow(buf, len);
@@ -76,10 +75,9 @@ public:
    * Shortcutted version of readAll.
    */
   uint32_t readAll(uint8_t* buf, uint32_t len) {
-    uint8_t* new_rBase = rBase_ + len;
-    if (TDB_LIKELY(new_rBase <= rBound_)) {
+    if (TDB_LIKELY(len <= static_cast<size_t>(rBound_ - rBase_))) {
       std::memcpy(buf, rBase_, len);
-      rBase_ = new_rBase;
+      rBase_ += len;
       return len;
     }
     return apache::thrift::transport::readAll(*this, buf, len);
@@ -95,10 +93,9 @@ public:
    * inlinable.
    */
   void write(const uint8_t* buf, uint32_t len) {
-    uint8_t* new_wBase = wBase_ + len;
-    if (TDB_LIKELY(new_wBase <= wBound_)) {
+    if (TDB_LIKELY(len <= static_cast<size_t>(wBound_ - wBase_))) {
       std::memcpy(wBase_, buf, len);
-      wBase_ = new_wBase;
+      wBase_ += len;
       return;
     }
     writeSlow(buf, len);
