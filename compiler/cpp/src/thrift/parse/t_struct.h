@@ -209,6 +209,14 @@ private:
                  "Exception field %s: \"required\" is illegal here, ignoring.\n",
                  field->get_name().c_str());
       }
+
+      // THRIFT-6666: a default value would make every new result look like a failed call
+      if (field->get_value() != nullptr) {
+        field->set_value(nullptr);
+        pwarning(1,
+                 "Exception field %s: a default value is illegal here, ignoring.\n",
+                 field->get_name().c_str());
+      }
     }
   }
 
