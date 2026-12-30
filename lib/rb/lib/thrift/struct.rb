@@ -83,7 +83,7 @@ module Thrift
     end
 
     def read(iprot, remaining_depth = DEFAULT_RECURSION_DEPTH)
-      raise ProtocolException.new(ProtocolException::DEPTH_LIMIT, "Maximum recursion depth exceeded") if remaining_depth <= 0
+      raise ProtocolDepthLimitExceeded, "Maximum recursion depth exceeded" if remaining_depth <= 0
       unless instance_variables.empty?
         unread_fields = struct_fields.dup
         raise FrozenError, "can't modify frozen #{self.class}" if frozen? && !unread_fields.empty?
@@ -108,7 +108,7 @@ module Thrift
     end
 
     def write(oprot, remaining_depth = DEFAULT_RECURSION_DEPTH)
-      raise ProtocolException.new(ProtocolException::DEPTH_LIMIT, "Maximum recursion depth exceeded") if remaining_depth <= 0
+      raise ProtocolDepthLimitExceeded, "Maximum recursion depth exceeded" if remaining_depth <= 0
       validate
       oprot.write_struct_begin(self.class.name)
       each_field do |fid, field_info|

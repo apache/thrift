@@ -188,7 +188,7 @@ module Thrift
     # @param transform_id [Integer] Transform ID (e.g., HeaderTransformID::ZLIB)
     def add_transform(transform_id)
       unless transform_id == HeaderTransformID::ZLIB
-        raise TransportException.new(TransportException::UNKNOWN, "Unknown transform: #{transform_id}")
+        raise TransportUnknownError, "Unknown transform: #{transform_id}"
       end
       @write_transforms << transform_id unless @write_transforms.include?(transform_id)
     end
@@ -300,7 +300,7 @@ module Thrift
     # Sets the client type after validation
     def set_client_type(client_type)
       unless @allowed_client_types.include?(client_type)
-        raise TransportException.new(TransportException::UNKNOWN, "Client type #{client_type} not allowed by server")
+        raise TransportUnknownError, "Client type #{client_type} not allowed by server"
       end
       @client_type = client_type
     end
@@ -333,10 +333,10 @@ module Thrift
 
       # It's a framed protocol - validate frame size
       if frame_size > @max_frame_size
-        raise TransportException.new(TransportException::UNKNOWN, "Frame size #{frame_size} exceeds maximum #{@max_frame_size}")
+        raise TransportUnknownError, "Frame size #{frame_size} exceeds maximum #{@max_frame_size}"
       end
       if frame_size < 4
-        raise TransportException.new(TransportException::UNKNOWN, "Frame size #{frame_size} is too small")
+        raise TransportUnknownError, "Frame size #{frame_size} is too small"
       end
 
       # Read the complete frame
@@ -351,7 +351,7 @@ module Thrift
 
       if magic == HEADER_MAGIC
         if frame_size < 10
-          raise TransportException.new(TransportException::UNKNOWN, "Header transport frame is too small")
+          raise TransportUnknownError, "Header transport frame is too small"
         end
         set_client_type(HeaderClientType::HEADERS)
         @read_buffer = parse_header_format(frame_buf)
@@ -365,7 +365,7 @@ module Thrift
         @protocol_id = HeaderSubprotocolID::COMPACT
         @read_buffer = frame_buf
       else
-        raise TransportException.new(TransportException::UNKNOWN, "Could not detect client transport type")
+        raise TransportUnknownError, "Could not detect client transport type"
       end
     end
 
@@ -389,17 +389,14 @@ module Thrift
 
       data = @transport.read([size, remaining].min)
       if data.nil? || data.empty?
-        raise TransportException.new(TransportException::END_OF_FILE, "No more data available")
+        raise TransportEndOfFile, "No more data available"
       end
       @unframed_bytes_read += data.bytesize
       data
     end
 
     def raise_unframed_size_limit
-      raise TransportException.new(
-        TransportException::SIZE_LIMIT,
-        "Unframed message size exceeds maximum #{@max_frame_size}",
-      )
+      raise TransportSizeLimitExceeded, "Unframed message size exceeds maximum #{@max_frame_size}"
     end
 
     # Parses a Header format frame
@@ -414,13 +411,13 @@ module Thrift
       # Read header length (in 32-bit words)
       header_words = buf.read(2).unpack1("n")
       if header_words >= 16_384
-        raise TransportException.new(TransportException::UNKNOWN, "Header size is unreasonable")
+        raise TransportUnknownError, "Header size is unreasonable"
       end
       header_length = header_words * 4
       end_of_headers = buf.pos + header_length
 
       if end_of_headers > buf.string.bytesize
-        raise TransportException.new(TransportException::UNKNOWN, "Header size exceeds frame size")
+        raise TransportUnknownError, "Header size exceeds frame size"
       end
 
       # Read protocol ID
@@ -430,15 +427,12 @@ module Thrift
       transforms = []
       transform_count = read_varint32(buf, end_of_headers)
       if transform_count > MAX_TRANSFORMS
-        raise TransportException.new(
-          TransportException::SIZE_LIMIT,
-          "Frame declares #{transform_count} transforms; at most #{MAX_TRANSFORMS} is supported",
-        )
+        raise TransportSizeLimitExceeded, "Frame declares #{transform_count} transforms; at most #{MAX_TRANSFORMS} is supported"
       end
       transform_count.times do
         transform_id = read_varint32(buf, end_of_headers)
         unless transform_id == HeaderTransformID::ZLIB
-          raise TransportException.new(TransportException::UNKNOWN, "Unknown transform: #{transform_id}")
+          raise TransportUnknownError, "Unknown transform: #{transform_id}"
         end
         transforms << transform_id
       end
@@ -482,10 +476,7 @@ module Thrift
       buffer = Bytes.empty_byte_buffer
       append_chunk = lambda do |chunk|
         if buffer.bytesize + chunk.bytesize > @max_decompressed_size
-          raise TransportException.new(
-            TransportException::SIZE_LIMIT,
-            "Decompressed size exceeds limit of #{@max_decompressed_size}",
-          )
+          raise TransportSizeLimitExceeded, "Decompressed size exceeds limit of #{@max_decompressed_size}"
         end
 
         buffer << chunk
@@ -495,7 +486,7 @@ module Thrift
         inflater.finish(&append_chunk)
         buffer
       rescue Zlib::DataError, Zlib::BufError, Zlib::NeedDict
-        raise TransportException.new(TransportException::UNKNOWN, "Invalid ZLIB payload")
+        raise TransportUnknownError, "Invalid ZLIB payload"
       ensure
         inflater.close rescue nil
       end
@@ -558,10 +549,7 @@ module Thrift
     def validate_frame_size!(frame_size)
       return if frame_size <= @max_frame_size
 
-      raise TransportException.new(
-        TransportException::UNKNOWN,
-        "Frame size #{frame_size} exceeds maximum #{@max_frame_size}",
-      )
+      raise TransportUnknownError, "Frame size #{frame_size} exceeds maximum #{@max_frame_size}"
     end
 
     # Flushes data in simple framed format (for legacy compatibility)
@@ -577,17 +565,17 @@ module Thrift
       result = 0
       loop do
         if boundary_pos && io.pos >= boundary_pos
-          raise TransportException.new(TransportException::UNKNOWN, "Trying to read past header boundary")
+          raise TransportUnknownError, "Trying to read past header boundary"
         end
         byte = io.getbyte
-        raise TransportException.new(TransportException::END_OF_FILE, "Unexpected EOF reading varint") if byte.nil?
+        raise TransportEndOfFile, "Unexpected EOF reading varint" if byte.nil?
 
         if shift == (MAX_VARINT32_BYTES - 1) * 7
           if (byte & 0x80) != 0
-            raise TransportException.new(TransportException::UNKNOWN, "Variable-length int over 5 bytes.")
+            raise TransportUnknownError, "Variable-length int over 5 bytes."
           end
           if (byte & ~MAX_VARINT32_LAST_BYTE) != 0
-            raise TransportException.new(TransportException::UNKNOWN, "Variable-length int overflows uint32.")
+            raise TransportUnknownError, "Variable-length int overflows uint32."
           end
         end
 
@@ -619,14 +607,14 @@ module Thrift
     def read_varstring(io, boundary_pos = nil)
       size = read_varint32(io, boundary_pos)
       if size < 0
-        raise TransportException.new(TransportException::UNKNOWN, "Negative string size: #{size}")
+        raise TransportUnknownError, "Negative string size: #{size}"
       end
       if boundary_pos && size > (boundary_pos - io.pos)
-        raise TransportException.new(TransportException::UNKNOWN, "Info header length exceeds header size")
+        raise TransportUnknownError, "Info header length exceeds header size"
       end
       data = io.read(size)
       if data.nil? || data.bytesize < size
-        raise TransportException.new(TransportException::END_OF_FILE, "Unexpected EOF reading string")
+        raise TransportEndOfFile, "Unexpected EOF reading string"
       end
       data
     end

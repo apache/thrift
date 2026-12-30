@@ -674,7 +674,7 @@ describe "BaseTransport" do
       it "raises END_OF_FILE from #{operation} when there isn't enough data in the buffer" do
         ["", "1234"].each do |data|
           @buffer.reset_buffer(data)
-          expect { read.call(@buffer) }.to raise_error(Thrift::TransportException, /Not enough bytes remain/) do |error|
+          expect { read.call(@buffer) }.to raise_error(Thrift::TransportEndOfFile, /Not enough bytes remain/) do |error|
             expect(error.type).to eq(Thrift::TransportException::END_OF_FILE)
           end
         end
@@ -684,7 +684,7 @@ describe "BaseTransport" do
     it "should reject negative read sizes without consuming input" do
       @buffer.reset_buffer("abc")
 
-      expect { @buffer.read(-1) }.to raise_error(Thrift::TransportException, "Negative size") do |error|
+      expect { @buffer.read(-1) }.to raise_error(Thrift::TransportNegativeSize, "Negative size") do |error|
         expect(error.type).to eq(Thrift::TransportException::NEGATIVE_SIZE)
       end
       expect(@buffer.available).to eq(3)

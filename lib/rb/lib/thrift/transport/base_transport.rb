@@ -39,6 +39,48 @@ module Thrift
     end
   end
 
+  class TransportUnknownError < TransportException
+    def initialize(message = nil)
+      super(TransportException::UNKNOWN, message)
+    end
+  end
+
+  class TransportNotOpen < TransportException
+    def initialize(message = nil)
+      super(TransportException::NOT_OPEN, message)
+    end
+  end
+
+  class TransportAlreadyOpen < TransportException
+    def initialize(message = nil)
+      super(TransportException::ALREADY_OPEN, message)
+    end
+  end
+
+  class TransportTimedOut < TransportException
+    def initialize(message = nil)
+      super(TransportException::TIMED_OUT, message)
+    end
+  end
+
+  class TransportEndOfFile < TransportException
+    def initialize(message = nil)
+      super(TransportException::END_OF_FILE, message)
+    end
+  end
+
+  class TransportNegativeSize < TransportException
+    def initialize(message = nil)
+      super(TransportException::NEGATIVE_SIZE, message)
+    end
+  end
+
+  class TransportSizeLimitExceeded < TransportException
+    def initialize(message = nil)
+      super(TransportException::SIZE_LIMIT, message)
+    end
+  end
+
   module TransportUtils
     # Deprecated: Use Thrift::Bytes instead
     def self.get_string_byte(string, index)
@@ -94,12 +136,12 @@ module Thrift
     end
 
     def read_all(size)
-      raise TransportException.new(TransportException::NEGATIVE_SIZE, "Negative size") unless size >= 0
+      raise TransportNegativeSize, "Negative size" unless size >= 0
       return Bytes.empty_byte_buffer if size == 0
 
       buf = read(size)
       if buf.nil? || buf.empty?
-        raise TransportException.new(TransportException::END_OF_FILE, "No more data available")
+        raise TransportEndOfFile, "No more data available"
       end
 
       buf = Bytes.force_binary_encoding(buf)
@@ -109,7 +151,7 @@ module Thrift
       while (buf.length < size)
         chunk = read(size - buf.length)
         if chunk.nil? || chunk.empty?
-          raise TransportException.new(TransportException::END_OF_FILE, "No more data available")
+          raise TransportEndOfFile, "No more data available"
         end
 
         buf << Bytes.force_binary_encoding(chunk)

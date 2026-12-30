@@ -51,7 +51,7 @@ module Thrift
       data = @inbuf.read sz
       return data unless data.nil?
 
-      raise TransportException.new(TransportException::END_OF_FILE, "#{self.class.name} reached EOF reading response from #{self}, HTTP status code #{@response_code}")
+      raise TransportEndOfFile, "#{self.class.name} reached EOF reading response from #{self}, HTTP status code #{@response_code}"
     ensure
       if @inbuf.eof? && !@inbuf.string.empty?
         @inbuf.string = Bytes.empty_byte_buffer
@@ -84,7 +84,7 @@ module Thrift
       data = Bytes.empty_byte_buffer
       http.request(request) do |resp|
         response_code = resp.code.to_i
-        raise TransportException.new(TransportException::UNKNOWN, "#{self.class.name} Could not connect to #{self}, HTTP status code #{response_code}") unless (200..299).cover?(response_code)
+        raise TransportUnknownError, "#{self.class.name} Could not connect to #{self}, HTTP status code #{response_code}" unless (200..299).cover?(response_code)
 
         # Inflate a gzip or deflate body here rather than in Net::HTTP, which
         # keeps any bytes after the end of the compressed stream where the
@@ -97,7 +97,7 @@ module Thrift
         # Content-Length is the size on the wire, which for an inflated body
         # is not the size counted against the limit.
         if !inflater && (length = resp.content_length) && length > @max_response_size
-          raise TransportException.new(TransportException::SIZE_LIMIT, "HTTP response larger than the maximum (#{@max_response_size})")
+          raise TransportSizeLimitExceeded, "HTTP response larger than the maximum (#{@max_response_size})"
         end
         # With an encoding set, a streamed body fails in Net::HTTP's force_encoding.
         resp.body_encoding = false if resp.respond_to?(:body_encoding=)
@@ -105,7 +105,7 @@ module Thrift
         check = lambda do |size|
           return if size <= @max_response_size
 
-          too_large = TransportException.new(TransportException::SIZE_LIMIT, "HTTP response larger than the maximum (#{@max_response_size})")
+          too_large = TransportSizeLimitExceeded.new("HTTP response larger than the maximum (#{@max_response_size})")
           # Without the connection, Net::HTTP cannot wait for the rest of a chunk.
           http.finish
           raise too_large

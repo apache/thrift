@@ -47,7 +47,7 @@ module Thrift
       end
 
       if @data.nil? || @data.empty?
-        raise TransportException.new(TransportException::END_OF_FILE, "No more data available")
+        raise TransportEndOfFile, "No more data available"
       end
       @data
     end
@@ -230,7 +230,7 @@ module Thrift
       when Types::UUID
         "uid"
       else
-        raise ProtocolException.new(ProtocolException::INVALID_DATA, "Unknown type id: #{id}")
+        raise ProtocolInvalidData, "Unknown type id: #{id}"
       end
     end
 
@@ -249,7 +249,7 @@ module Thrift
       when "lst" then Types::LIST
       when "uid" then Types::UUID
       else
-        raise ProtocolException.new(ProtocolException::INVALID_DATA, "Unknown type name: #{name.inspect}")
+        raise ProtocolInvalidData, "Unknown type name: #{name.inspect}"
       end
     end
 
@@ -260,7 +260,7 @@ module Thrift
     def self.read_syntax_char(reader, ch)
       ch2 = reader.read
       if (ch2 != ch)
-        raise ProtocolException.new(ProtocolException::INVALID_DATA, "Expected '#{ch}' got '#{ch2}'.")
+        raise ProtocolInvalidData, "Expected '#{ch}' got '#{ch2}'."
       end
     end
 
@@ -584,12 +584,12 @@ module Thrift
           else
             pos = JSON_ESCAPE_CHARS.index(ch)
             if pos.nil? # not found
-              raise ProtocolException.new(ProtocolException::INVALID_DATA, "Expected control char, got '#{ch}'.")
+              raise ProtocolInvalidData, "Expected control char, got '#{ch}'."
             end
             ch = JSON_ESCAPE_VALUES[pos]
           end
         elsif (byte_reads ? ch : ch.getbyte(0)) < 0x20
-          raise ProtocolException.new(ProtocolException::INVALID_DATA, "Unescaped control character in JSON string")
+          raise ProtocolInvalidData, "Unescaped control character in JSON string"
         elsif !byte_reads
           ch = Bytes.force_binary_encoding(ch)
         end
@@ -623,7 +623,7 @@ module Thrift
       begin
         str.unpack1("m0")
       rescue ArgumentError
-        raise ProtocolException.new(ProtocolException::INVALID_DATA, "Invalid Base64 data")
+        raise ProtocolInvalidData, "Invalid Base64 data"
       end
     end
 
@@ -638,7 +638,7 @@ module Thrift
           break
         end
         if max_length && str.bytesize >= max_length
-          raise ProtocolException.new(ProtocolException::INVALID_DATA, "Numeric value is longer than #{max_length} characters")
+          raise ProtocolInvalidData, "Numeric value is longer than #{max_length} characters"
         end
         ch = @reader.read
         str << ch
@@ -682,7 +682,7 @@ module Thrift
         else
           if !@context.escapeNum
             # Raise exception -- we should not be in a string in this case
-            raise ProtocolException.new(ProtocolException::INVALID_DATA, "Numeric data unexpectedly quoted")
+            raise ProtocolInvalidData, "Numeric data unexpectedly quoted"
           end
           invalid_number!(str) unless JSON_NUMBER.match?(str)
           num = Float(str)
@@ -730,7 +730,7 @@ module Thrift
       read_json_array_start
       version = read_json_integer
       if (version != @@kThriftVersion1)
-        raise ProtocolException.new(ProtocolException::BAD_VERSION, "Message contained bad version.")
+        raise ProtocolBadVersion, "Message contained bad version."
       end
       name = read_json_string
       message_type = read_byte
@@ -816,7 +816,7 @@ module Thrift
     def read_byte
       value = read_json_integer
       if value < BYTE_MIN || value > BYTE_MAX
-        raise ProtocolException.new(ProtocolException::INVALID_DATA, "Integer value #{value} is outside the Thrift type range")
+        raise ProtocolInvalidData, "Integer value #{value} is outside the Thrift type range"
       end
       value
     end
@@ -824,7 +824,7 @@ module Thrift
     def read_i16
       value = read_json_integer
       if value < I16_MIN || value > I16_MAX
-        raise ProtocolException.new(ProtocolException::INVALID_DATA, "Integer value #{value} is outside the Thrift type range")
+        raise ProtocolInvalidData, "Integer value #{value} is outside the Thrift type range"
       end
       value
     end
@@ -832,7 +832,7 @@ module Thrift
     def read_i32
       value = read_json_integer
       if value < I32_MIN || value > I32_MAX
-        raise ProtocolException.new(ProtocolException::INVALID_DATA, "Integer value #{value} is outside the Thrift type range")
+        raise ProtocolInvalidData, "Integer value #{value} is outside the Thrift type range"
       end
       value
     end
@@ -840,7 +840,7 @@ module Thrift
     def read_i64
       value = read_json_integer
       if value < I64_MIN || value > I64_MAX
-        raise ProtocolException.new(ProtocolException::INVALID_DATA, "Integer value #{value} is outside the Thrift type range")
+        raise ProtocolInvalidData, "Integer value #{value} is outside the Thrift type range"
       end
       value
     end
@@ -905,14 +905,11 @@ module Thrift
     end
 
     def invalid_unicode!(message)
-      raise ProtocolException.new(ProtocolException::INVALID_DATA, message)
+      raise ProtocolInvalidData, message
     end
 
     def invalid_number!(value)
-      raise ProtocolException.new(
-        ProtocolException::INVALID_DATA,
-        "Expected numeric value; got \"#{value}\"",
-      )
+      raise ProtocolInvalidData, "Expected numeric value; got \"#{value}\""
     end
   end
 

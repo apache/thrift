@@ -325,7 +325,7 @@ module Thrift
       when :wait_writable
         :write
       else
-        raise TransportException.new(TransportException::NOT_OPEN, "SSL server socket: Unexpected TLS handshake result")
+        raise TransportNotOpen, "SSL server socket: Unexpected TLS handshake result"
       end
     end
 

@@ -249,7 +249,7 @@ describe "Processor" do
       errors = []
 
       expect(processor.process(truncated, output) { |error, kind| errors << [error, kind] }).to be true
-      expect(errors).to match [[a_kind_of(Thrift::TransportException), :malformed_request]]
+      expect(errors).to match [[a_kind_of(Thrift::TransportEndOfFile), :malformed_request]]
 
       response = Thrift::BinaryProtocol.new(output_transport)
       expect(response.read_message_begin).to eq ["sleep", Thrift::MessageTypes::EXCEPTION, 25]
@@ -264,8 +264,8 @@ describe "Processor" do
       output_transport, output = output_protocol
       errors = []
 
-      expect { @processor.process(truncated, output) { |error, kind| errors << [error.class, kind] } }.to raise_error(Thrift::TransportException)
-      expect(errors).to eq [[Thrift::TransportException, :malformed_request]]
+      expect { @processor.process(truncated, output) { |error, kind| errors << [error, kind] } }.to raise_error(Thrift::TransportEndOfFile)
+      expect(errors).to match [[a_kind_of(Thrift::TransportEndOfFile), :malformed_request]]
       expect(output_transport.available).to eq 0
     end
 
@@ -288,7 +288,9 @@ describe "Processor" do
       )
       output_transport = Thrift::MemoryBufferTransport.new
 
-      expect(processor.process(input, Thrift::JsonProtocol.new(output_transport))).to be true
+      errors = []
+      expect(processor.process(input, Thrift::JsonProtocol.new(output_transport)) { |error, kind| errors << [error, kind] }).to be true
+      expect(errors).to match [[a_kind_of(Thrift::ProtocolInvalidData), :malformed_request]]
 
       response = Thrift::JsonProtocol.new(output_transport)
       expect(response.read_message_begin).to eq(["sleep", Thrift::MessageTypes::EXCEPTION, 17])

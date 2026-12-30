@@ -140,6 +140,38 @@ describe "Exception" do
   end
 
   {
+    Thrift::TransportException => {
+      Thrift::TransportUnknownError => Thrift::TransportException::UNKNOWN,
+      Thrift::TransportNotOpen => Thrift::TransportException::NOT_OPEN,
+      Thrift::TransportAlreadyOpen => Thrift::TransportException::ALREADY_OPEN,
+      Thrift::TransportTimedOut => Thrift::TransportException::TIMED_OUT,
+      Thrift::TransportEndOfFile => Thrift::TransportException::END_OF_FILE,
+      Thrift::TransportNegativeSize => Thrift::TransportException::NEGATIVE_SIZE,
+      Thrift::TransportSizeLimitExceeded => Thrift::TransportException::SIZE_LIMIT,
+    },
+    Thrift::ProtocolException => {
+      Thrift::ProtocolUnknownError => Thrift::ProtocolException::UNKNOWN,
+      Thrift::ProtocolInvalidData => Thrift::ProtocolException::INVALID_DATA,
+      Thrift::ProtocolNegativeSize => Thrift::ProtocolException::NEGATIVE_SIZE,
+      Thrift::ProtocolSizeLimitExceeded => Thrift::ProtocolException::SIZE_LIMIT,
+      Thrift::ProtocolBadVersion => Thrift::ProtocolException::BAD_VERSION,
+      Thrift::ProtocolNotImplemented => Thrift::ProtocolException::NOT_IMPLEMENTED,
+      Thrift::ProtocolDepthLimitExceeded => Thrift::ProtocolException::DEPTH_LIMIT,
+    },
+  }.each do |base, subclasses|
+    subclasses.each do |klass, type|
+      it "raises #{klass} as a #{base} with a fixed type" do
+        # IDL with `namespace rb Thrift` can define constants with the same names.
+        base.constants(false).each { |name| stub_const("Thrift::#{name}", 99) }
+        expect { raise klass, "msg" }.to raise_error(base, "msg") do |error|
+          expect(error.type).to eq(type)
+        end
+        expect { klass.new(type, "msg") }.to raise_error(ArgumentError)
+      end
+    end
+  end
+
+  {
     Thrift::ApplicationException => Thrift::ApplicationException::MISSING_RESULT,
     Thrift::ProtocolException => Thrift::ProtocolException::BAD_VERSION,
     Thrift::TransportException => Thrift::TransportException::TIMED_OUT,
@@ -154,6 +186,7 @@ describe "Exception" do
 
       it "should keep the type and message arguments in order" do
         e = klass.new(type, "some message")
+        expect(e).to be_an_instance_of(klass)
         expect(e.type).to eq(type)
         expect(e.message).to eq("some message")
 

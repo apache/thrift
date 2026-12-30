@@ -1604,8 +1604,8 @@ void t_rb_generator::generate_rb_struct_required_validator(t_rb_ofstream& out, t
   for (f_iter = fields.begin(); f_iter != fields.end(); ++f_iter) {
     t_field* field = (*f_iter);
     if (field->get_req() == t_field::T_REQUIRED) {
-      out.indent() << "raise ::Thrift::ProtocolException.new(::Thrift::ProtocolException::INVALID_DATA, "
-                      "\"Required field " << field->get_name() << " is unset!\")";
+      out.indent() << "raise ::Thrift::ProtocolInvalidData, \"Required field " << field->get_name()
+                   << " is unset!\"";
       if (field->get_type()->is_bool()) {
         out << " if @" << field->get_name() << ".nil?";
       } else {
@@ -1623,10 +1623,9 @@ void t_rb_generator::generate_rb_union_validator(t_rb_ofstream& out) {
   out.indent() << "def validate" << '\n';
   out.indent_up();
 
-  out.indent()
-      << "raise ::Thrift::ProtocolException.new(::Thrift::ProtocolException::INVALID_DATA, "
-         "\"Union fields are not set.\") if get_set_field.nil? || get_value.nil?"
-      << '\n';
+  out.indent() << "raise ::Thrift::ProtocolInvalidData, \"Union fields are not set.\""
+                  " if get_set_field.nil? || get_value.nil?"
+               << '\n';
 
   out.indent_down();
   out.indent() << "end" << '\n' << '\n';

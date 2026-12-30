@@ -19,7 +19,13 @@
 
 #include <ruby.h>
 
-VALUE get_protocol_exception(VALUE code, VALUE message);
+extern VALUE protocol_invalid_data;
+extern VALUE protocol_negative_size;
+extern VALUE protocol_size_limit_exceeded;
+extern VALUE protocol_bad_version;
+extern VALUE protocol_depth_limit_exceeded;
+
+void Init_protocol(void);
 
 // Efficient hex character to integer conversion
 static inline int hex_char_to_int(char c) {

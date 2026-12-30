@@ -49,12 +49,7 @@ static int recursion_limit;
 
 static void validate_recursion_depth(int remaining_depth) {
   if (RB_UNLIKELY(remaining_depth <= 0)) {
-    rb_exc_raise(
-      get_protocol_exception(
-        INT2FIX(PROTOERR_DEPTH_LIMIT),
-        rb_str_new2("Maximum recursion depth exceeded")
-      )
-    );
+    rb_raise(protocol_depth_limit_exceeded, "Maximum recursion depth exceeded");
   }
 }
 
@@ -73,20 +68,10 @@ static int container_size(VALUE protocol, VALUE size) {
   if (RB_LIKELY(FIXNUM_P(size))) {
     long value = FIX2LONG(size);
     if (RB_UNLIKELY(value < 0)) {
-      rb_exc_raise(
-        get_protocol_exception(
-          INT2FIX(PROTOERR_NEGATIVE_SIZE),
-          rb_str_new2("Negative size")
-        )
-      );
+      rb_raise(protocol_negative_size, "Negative size");
     }
     if (RB_UNLIKELY((unsigned long)value > INT32_MAX)) {
-      rb_exc_raise(
-        get_protocol_exception(
-          INT2FIX(PROTOERR_SIZE_LIMIT),
-          rb_str_new2("Container size limit exceeded")
-        )
-      );
+      rb_raise(protocol_size_limit_exceeded, "Container size limit exceeded");
     }
     return (int)value;
   }
@@ -827,7 +812,7 @@ static VALUE rb_thrift_union_read_recursive(VALUE self, VALUE protocol, int rema
   field_type = FIX2INT(field_type_value);
 
   if (field_type != TTYPE_STOP) {
-    rb_exc_raise(get_protocol_exception(INT2FIX(PROTOERR_INVALID_DATA), rb_str_new2("too many fields in union!")));
+    rb_raise(protocol_invalid_data, "too many fields in union!");
   }
 
   // read struct end
@@ -862,7 +847,7 @@ static VALUE rb_thrift_union_write_recursive(VALUE self, VALUE protocol, int rem
   VALUE field_info = rb_hash_aref(struct_fields, field_id);
 
   if(NIL_P(field_info)) {
-    rb_exc_raise(get_protocol_exception(INT2FIX(PROTOERR_INVALID_DATA), rb_str_new2("set_field is not valid for this union!")));
+    rb_raise(protocol_invalid_data, "set_field is not valid for this union!");
   }
 
   VALUE ttype_value = rb_hash_aref(field_info, type_sym);

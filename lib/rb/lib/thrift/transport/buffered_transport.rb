@@ -157,7 +157,7 @@ module Thrift
     def fill_read_buffer
       @rbuf = @transport.read(DEFAULT_BUFFER) || Bytes.empty_byte_buffer
       @index = 0
-      raise TransportException.new(TransportException::END_OF_FILE, "No more data available") if @rbuf.empty?
+      raise TransportEndOfFile, "No more data available" if @rbuf.empty?
     end
 
     # Replace exhausted storage; clearing it in place could change returned slices.

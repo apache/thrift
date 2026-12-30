@@ -125,10 +125,7 @@ static int get_compact_type(VALUE type_value) {
   } else if (type == TTYPE_UUID) {
     return CTYPE_UUID;
   } else {
-    rb_exc_raise(get_protocol_exception(
-      INT2FIX(PROTOERR_INVALID_DATA),
-      rb_sprintf("Unknown compact type: %d", type)
-    ));
+    rb_raise(protocol_invalid_data, "Unknown compact type: %d", type);
     return 0; /* unreachable */
   }
 }
@@ -379,7 +376,7 @@ VALUE rb_thrift_compact_proto_write_binary(VALUE self, VALUE buf) {
 
 VALUE rb_thrift_compact_proto_write_uuid(VALUE self, VALUE uuid) {
   if (NIL_P(uuid) || TYPE(uuid) != T_STRING) {
-    rb_exc_raise(get_protocol_exception(INT2FIX(PROTOERR_INVALID_DATA), rb_str_new2("UUID must be a string")));
+    rb_raise(protocol_invalid_data, "UUID must be a string");
   }
 
   VALUE transport = GET_TRANSPORT(self);
@@ -390,7 +387,7 @@ VALUE rb_thrift_compact_proto_write_uuid(VALUE self, VALUE uuid) {
   // Parse UUID string (format: "550e8400-e29b-41d4-a716-446655440000")
   // Expected length: 36 characters (32 hex + 4 hyphens)
   if (len != 36 || str[8] != '-' || str[13] != '-' || str[18] != '-' || str[23] != '-') {
-    rb_exc_raise(get_protocol_exception(INT2FIX(PROTOERR_INVALID_DATA), rb_str_new2("Invalid UUID format")));
+    rb_raise(protocol_invalid_data, "Invalid UUID format");
   }
 
   // Parse hex string to bytes using direct conversion, skipping hyphens
@@ -410,7 +407,7 @@ VALUE rb_thrift_compact_proto_write_uuid(VALUE self, VALUE uuid) {
   }
 
   if (byte_idx != 16) {
-    rb_exc_raise(get_protocol_exception(INT2FIX(PROTOERR_INVALID_DATA), rb_str_new2("Invalid UUID format")));
+    rb_raise(protocol_invalid_data, "Invalid UUID format");
   }
 
   WRITE(transport, bytes, 16);
@@ -458,20 +455,14 @@ static int8_t get_ttype(int8_t ctype) {
   } else if (ctype == CTYPE_UUID) {
     return TTYPE_UUID;
   } else {
-    rb_exc_raise(get_protocol_exception(
-      INT2FIX(PROTOERR_INVALID_DATA),
-      rb_sprintf("Unknown compact type: %d", ctype)
-    ));
+    rb_raise(protocol_invalid_data, "Unknown compact type: %d", ctype);
     return 0; /* unreachable */
   }
 }
 
 static inline void validate_container_size(uint32_t size) {
   if (RB_UNLIKELY(size > INT32_MAX)) {
-    rb_exc_raise(get_protocol_exception(
-      INT2FIX(PROTOERR_SIZE_LIMIT),
-      rb_str_new2("Container size limit exceeded")
-    ));
+    rb_raise(protocol_size_limit_exceeded, "Container size limit exceeded");
   }
 }
 
@@ -503,7 +494,7 @@ static uint64_t read_varint64(VALUE self) {
     }
     shift += 7;
   }
-  rb_exc_raise(get_protocol_exception(INT2FIX(PROTOERR_INVALID_DATA), rb_str_new2("Variable-length int over 10 bytes.")));
+  rb_raise(protocol_invalid_data, "Variable-length int over 10 bytes.");
   return 0; /* unreachable */
 }
 
@@ -521,10 +512,10 @@ static uint32_t read_varint32(VALUE self) {
 
   int8_t b = read_byte_direct(self);
   if (RB_UNLIKELY((b & 0x80) != 0)) {
-    rb_exc_raise(get_protocol_exception(INT2FIX(PROTOERR_INVALID_DATA), rb_str_new2("Variable-length int over 5 bytes.")));
+    rb_raise(protocol_invalid_data, "Variable-length int over 5 bytes.");
   }
   if (RB_UNLIKELY((b & ~MAX_VARINT32_LAST_BYTE) != 0)) {
-    rb_exc_raise(get_protocol_exception(INT2FIX(PROTOERR_INVALID_DATA), rb_str_new2("Variable-length int overflows uint32.")));
+    rb_raise(protocol_invalid_data, "Variable-length int overflows uint32.");
   }
   return result | ((uint32_t)b << shift);
 }
@@ -570,17 +561,13 @@ VALUE rb_thrift_compact_proto_read_message_begin(VALUE self) {
 
   int8_t protocol_id = read_byte_direct(self);
   if (protocol_id != PROTOCOL_ID) {
-    char buf[100];
-    snprintf(buf, sizeof(buf), "Expected protocol id %d but got %d", PROTOCOL_ID, protocol_id);
-    rb_exc_raise(get_protocol_exception(INT2FIX(PROTOERR_BAD_VERSION), rb_str_new2(buf)));
+    rb_raise(protocol_bad_version, "Expected protocol id %d but got %d", PROTOCOL_ID, protocol_id);
   }
 
   int8_t version_and_type = read_byte_direct(self);
   int8_t version = version_and_type & VERSION_MASK;
   if (version != VERSION) {
-    char buf[100];
-    snprintf(buf, sizeof(buf), "Expected version %d but got %d", VERSION, version);
-    rb_exc_raise(get_protocol_exception(INT2FIX(PROTOERR_BAD_VERSION), rb_str_new2(buf)));
+    rb_raise(protocol_bad_version, "Expected version %d but got %d", VERSION, version);
   }
 
   int8_t type = (version_and_type >> TYPE_SHIFT_AMOUNT) & TYPE_BITS;
@@ -697,7 +684,7 @@ VALUE rb_thrift_compact_proto_read_string(VALUE self) {
 VALUE rb_thrift_compact_proto_read_binary(VALUE self) {
   uint32_t size = read_varint32(self);
   if (RB_UNLIKELY(size > INT32_MAX)) {
-    rb_exc_raise(get_protocol_exception(INT2FIX(PROTOERR_SIZE_LIMIT), rb_str_new2("Binary size limit exceeded")));
+    rb_raise(protocol_size_limit_exceeded, "Binary size limit exceeded");
   }
   CHECK_STRING_SIZE(self, size);
   return rb_funcall(GET_TRANSPORT(self), read_all_method_id, 1, UINT2NUM(size));

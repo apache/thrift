@@ -156,7 +156,7 @@ module Thrift
     # while the socket returns data. In either case, don't dispatch the call.
     def track_read(client, reading)
       @lock.synchronize do
-        raise TransportException.new(TransportException::END_OF_FILE, "Server is shutting down") if stopping?
+        raise TransportEndOfFile, "Server is shutting down" if stopping?
 
         if reading
           @reading[client] = true

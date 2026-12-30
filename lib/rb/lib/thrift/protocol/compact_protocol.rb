@@ -100,20 +100,14 @@ module Thrift
         val = COMPACT_TO_TTYPE[compact_type & 0x0f]
         return val if val
 
-        raise ProtocolException.new(
-          ProtocolException::INVALID_DATA,
-          "Unknown compact type: #{compact_type & 0x0f}",
-        )
+        raise ProtocolInvalidData, "Unknown compact type: #{compact_type & 0x0f}"
       end
 
       def self.get_compact_type(ttype)
         val = TTYPE_TO_COMPACT[ttype]
         return val if val
 
-        raise ProtocolException.new(
-          ProtocolException::INVALID_DATA,
-          "Unknown compact type: #{ttype}",
-        )
+        raise ProtocolInvalidData, "Unknown compact type: #{ttype}"
       end
     end
 
@@ -281,19 +275,13 @@ module Thrift
 
       protocol_id = read_byte
       if protocol_id != PROTOCOL_ID
-        raise ProtocolException.new(
-          ProtocolException::BAD_VERSION,
-          "Expected protocol id #{PROTOCOL_ID} but got #{protocol_id}",
-        )
+        raise ProtocolBadVersion, "Expected protocol id #{PROTOCOL_ID} but got #{protocol_id}"
       end
 
       version_and_type = read_byte
       version = version_and_type & VERSION_MASK
       if (version != VERSION)
-        raise ProtocolException.new(
-          ProtocolException::BAD_VERSION,
-          "Expected version #{VERSION} but got #{version}",
-        )
+        raise ProtocolBadVersion, "Expected version #{VERSION} but got #{version}"
       end
 
       type = (version_and_type >> TYPE_SHIFT_AMOUNT) & TYPE_BITS
@@ -410,7 +398,7 @@ module Thrift
     def read_binary
       size = read_varint32
       if size > I32_MAX
-        raise ProtocolException.new(ProtocolException::SIZE_LIMIT, "Binary size limit exceeded")
+        raise ProtocolSizeLimitExceeded, "Binary size limit exceeded"
       end
       check_string_size(size)
       trans.read_all(size)
@@ -494,10 +482,10 @@ module Thrift
 
       b = read_byte
       if (b & 0x80) != 0
-        raise ProtocolException.new(ProtocolException::INVALID_DATA, "Variable-length int over 5 bytes.")
+        raise ProtocolInvalidData, "Variable-length int over 5 bytes."
       end
       if (b & ~MAX_VARINT32_LAST_BYTE) != 0
-        raise ProtocolException.new(ProtocolException::INVALID_DATA, "Variable-length int overflows uint32.")
+        raise ProtocolInvalidData, "Variable-length int overflows uint32."
       end
 
       result | (b << shift)
@@ -512,7 +500,7 @@ module Thrift
         return result if (b & 0x80) != 0x80
         shift += 7
       end
-      raise ProtocolException.new(ProtocolException::INVALID_DATA, "Variable-length int over 10 bytes.")
+      raise ProtocolInvalidData, "Variable-length int over 10 bytes."
     end
 
     def int_to_zig_zag(n)

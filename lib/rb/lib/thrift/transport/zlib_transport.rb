@@ -106,10 +106,7 @@ module Thrift
       data = @rbuf.byteslice(@index, sz < rest ? sz : rest)
       @message_size += data.bytesize
       if @message_size > @max_decompressed_size
-        raise TransportException.new(
-          TransportException::SIZE_LIMIT,
-          "Decompressed size exceeds limit of #{@max_decompressed_size}",
-        )
+        raise TransportSizeLimitExceeded, "Decompressed size exceeds limit of #{@max_decompressed_size}"
       end
 
       @index += data.bytesize
@@ -169,13 +166,13 @@ module Thrift
         size = @read_available ? [@transport.available, READ_BUFFER_SIZE].min : READ_BUFFER_SIZE
         compressed = @inflater.finished? ? nil : @transport.read(size)
         if compressed.nil? || compressed.empty?
-          raise TransportException.new(TransportException::END_OF_FILE, "No more data available")
+          raise TransportEndOfFile, "No more data available"
         end
 
         begin
           @rbuf = @inflater.inflate(compressed)
         rescue Zlib::DataError, Zlib::BufError, Zlib::NeedDict
-          raise TransportException.new(TransportException::UNKNOWN, "Invalid ZLIB payload")
+          raise TransportUnknownError, "Invalid ZLIB payload"
         end
       end
     end

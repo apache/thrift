@@ -587,7 +587,7 @@ shared_examples_for "a binary protocol" do
 
   it "should reject a negative binary size" do
     @trans.write([0xff, 0xff, 0xff, 0xff].pack("C*"))
-    expect { @prot.read_binary }.to raise_error(Thrift::ProtocolException, "Negative size") do |e|
+    expect { @prot.read_binary }.to raise_error(Thrift::ProtocolNegativeSize, "Negative size") do |e|
       expect(e.type).to eq(Thrift::ProtocolException::NEGATIVE_SIZE)
     end
   end

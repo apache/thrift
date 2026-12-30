@@ -33,7 +33,7 @@ module Thrift
     attr_accessor :server_hostname
 
     def open
-      raise TransportException.new(TransportException::ALREADY_OPEN, "Socket already open") if open?
+      raise TransportAlreadyOpen, "Socket already open" if open?
 
       deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + @timeout unless @timeout.nil? || @timeout == 0
       socket = connect_socket(deadline)
@@ -55,15 +55,15 @@ module Thrift
             when :wait_readable
               remaining = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
               if remaining <= 0 || !@handle.to_io.wait_readable(remaining)
-                raise TransportException.new(TransportException::TIMED_OUT, "SSL socket: Timed out establishing session with #{@desc}")
+                raise TransportTimedOut, "SSL socket: Timed out establishing session with #{@desc}"
               end
             when :wait_writable
               remaining = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
               if remaining <= 0 || !@handle.to_io.wait_writable(remaining)
-                raise TransportException.new(TransportException::TIMED_OUT, "SSL socket: Timed out establishing session with #{@desc}")
+                raise TransportTimedOut, "SSL socket: Timed out establishing session with #{@desc}"
               end
             else
-              raise TransportException.new(TransportException::NOT_OPEN, "Could not connect to #{@desc}: unexpected SSL connect result #{result.inspect}")
+              raise TransportNotOpen, "Could not connect to #{@desc}: unexpected SSL connect result #{result.inspect}"
             end
           end
         else
@@ -79,7 +79,7 @@ module Thrift
       rescue StandardError
         close_socket(@handle || socket)
         @handle = nil
-        raise TransportException.new(TransportException::NOT_OPEN, "Could not connect to #{@desc}")
+        raise TransportNotOpen, "Could not connect to #{@desc}"
       end
     end
 

@@ -26,11 +26,11 @@ module Thrift
 
     def self.validate_uuid!(uuid)
       unless uuid.is_a?(String)
-        raise ProtocolException.new(ProtocolException::INVALID_DATA, "UUID must be a string")
+        raise ProtocolInvalidData, "UUID must be a string"
       end
 
       unless UUID_REGEX.match?(uuid)
-        raise ProtocolException.new(ProtocolException::INVALID_DATA, "Invalid UUID format")
+        raise ProtocolInvalidData, "Invalid UUID format"
       end
     end
 
@@ -40,7 +40,7 @@ module Thrift
 
     def self.uuid_from_bytes(bytes)
       unless bytes.bytesize == 16
-        raise ProtocolException.new(ProtocolException::INVALID_DATA, "Invalid UUID data length")
+        raise ProtocolInvalidData, "Invalid UUID data length"
       end
 
       hex = bytes.unpack1("H*")
