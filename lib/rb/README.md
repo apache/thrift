@@ -336,6 +336,13 @@ April 23, 2024. The Thrift gem now requires Ruby 3.1 or newer. Applications
 still running Ruby 3.0 must upgrade Ruby before installing Thrift 0.26.0 or
 remain on an earlier Thrift release.
 
+Regenerated clients check the declared exceptions of a reply before `success`. If a
+reply contains both, the client raises the exception instead of returning the value.
+Java servers generated before Thrift 0.9 can send such replies for methods that return
+a primitive type. So can a server generated from an IDL file with a default value on an
+exception in a `throws` clause, even when the call succeeded; regenerate that server
+with Thrift 0.26.0 before its clients.
+
 `Thrift::JsonProtocol` can now use any transport's `read_byte` method to read JSON
 strings. This cuts the number of temporary Strings. If you override `read`, keep
 `read_byte` consistent with it: `read` alone no longer sees every byte in JSON

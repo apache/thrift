@@ -347,6 +347,13 @@ in its place -- "f*.example.com" matched "foo.example.com" -- and no longer
 matches anything. "*.example.com" is unchanged. A certificate affected needs
 reissuing with the host, or a whole-label wildcard, in its subjectAltName.
 
+Regenerated clients check the declared exceptions of a reply before success. If
+a reply contains both, the client throws the exception instead of returning the
+value. Java servers generated before Thrift 0.9 can send such replies for
+methods that return a primitive type. So can a server generated from an IDL file
+with a default value on an exception in a throws clause, even when the call
+succeeded; regenerate that server with Thrift 0.26.0 before its clients.
+
 ## 0.25.0
 
 The HTTP transport reads a header name as the whole token before the colon.  It

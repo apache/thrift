@@ -337,6 +337,11 @@ unsets the field or sets a member the reader knows. `TTupleProtocol` readers
 do not call `validate()` and already rejected an unknown union member, required
 or optional, so they are unaffected; there, changing a field's requiredness
 also changes the wire format.
+- Regenerated clients check the declared exceptions of a reply before `success`. If a reply
+contains both, the client throws the exception instead of returning the value. Java servers
+generated before Thrift 0.9 can send such replies for methods that return a primitive type. So can
+a server generated from an IDL file with a default value on an exception in a `throws` clause, even
+when the call succeeded; regenerate that server with Thrift 0.26.0 before its clients.
 
 ## 0.24.0
 
