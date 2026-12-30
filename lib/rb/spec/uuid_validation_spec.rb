@@ -224,6 +224,19 @@ describe "UUID Validation" do
     end
   end
 
+  describe "Thrift::UUID.uuid_from_bytes" do
+    [15, 17].each do |size|
+      it "rejects #{size} bytes" do
+        expect { Thrift::UUID.uuid_from_bytes("\x00" * size) }.to raise_error(
+          Thrift::ProtocolException,
+          "Invalid UUID data length",
+        ) do |error|
+          expect(error.type).to eq(Thrift::ProtocolException::INVALID_DATA)
+        end
+      end
+    end
+  end
+
   describe Thrift::JsonProtocol do
     it "raises END_OF_FILE when the JSON string is missing its closing quote" do
       uuid = "00000000-0000-0000-0000-000000000000"

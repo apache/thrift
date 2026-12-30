@@ -156,7 +156,7 @@ describe "Client" do
 
       expect {
         @client.validate_message_begin("testMessage", Thrift::MessageTypes::REPLY, 1, "testMessage")
-      }.to raise_error(Thrift::ApplicationException) { |error|
+      }.to raise_error(Thrift::ApplicationException, "testMessage failed: out of sequence response") { |error|
         expect(error.type).to eq(Thrift::ApplicationException::BAD_SEQUENCE_ID)
       }
     end
@@ -166,7 +166,7 @@ describe "Client" do
 
       expect {
         @client.validate_message_begin("otherMessage", Thrift::MessageTypes::REPLY, 0, "testMessage")
-      }.to raise_error(Thrift::ApplicationException) { |error|
+      }.to raise_error(Thrift::ApplicationException, "testMessage failed: wrong method name") { |error|
         expect(error.type).to eq(Thrift::ApplicationException::WRONG_METHOD_NAME)
       }
     end
@@ -176,7 +176,7 @@ describe "Client" do
 
       expect {
         @client.validate_message_begin("testMessage", Thrift::MessageTypes::CALL, 0, "testMessage")
-      }.to raise_error(Thrift::ApplicationException) { |error|
+      }.to raise_error(Thrift::ApplicationException, "testMessage failed: invalid message type") { |error|
         expect(error.type).to eq(Thrift::ApplicationException::INVALID_MESSAGE_TYPE)
       }
     end
