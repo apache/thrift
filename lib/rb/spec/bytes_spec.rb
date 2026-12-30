@@ -36,6 +36,12 @@ describe Thrift::Bytes do
       expect(b.getbyte(1)).to eq(0)
       expect(b.encoding).to eq(Encoding::BINARY)
     end
+
+    it "should create an empty buffer for a negative size" do
+      b = Thrift::Bytes.empty_byte_buffer(-1)
+      expect(b.length).to eq(0)
+      expect(b.encoding).to eq(Encoding::BINARY)
+    end
   end
 
   describe ".force_binary_encoding" do
