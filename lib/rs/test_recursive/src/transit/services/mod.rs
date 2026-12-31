@@ -16,3 +16,4 @@
 // under the License.
 
 pub mod city_services;
+pub mod vehicles;

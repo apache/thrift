@@ -138,12 +138,15 @@ mod tests {
     //
 
     use crate::server::AllInOneHandler;
-    use crate::transit::buses::{Bus, DEFAULT4WHEELCAPACITY, Powertrain, Route as BusRoute};
+    use crate::transit::buses::{
+        Bus, BusRegistration, DEFAULT4WHEELCAPACITY, Powertrain, Route as BusRoute,
+    };
     use crate::transit::light::light_rail::Lrt;
     use crate::transit::light::streetcars::{
         BarnSyncHandler, CLRV, Flexity, RollingStock, Route, RouteNumber, Streetcar,
     };
     use crate::transit::services::city_services::TransitImprovements;
+    use crate::transit::services::vehicles::VehiclePermit;
     use crate::transit::trains::Locomotive;
     use crate::transit::transporters::{FlatcarConsist, SingleVehicleTransporter};
     use crate::vehicles::{Material, VehicleIdentifier};
@@ -270,6 +273,32 @@ mod tests {
         let actual = handler
             .handle_improvements_for_route(bus_route)
             .expect("Expected list of transit improvements");
+
+        assert_eq!(expected, actual)
+    }
+
+    #[test]
+    fn must_round_trip_types_of_modules_with_the_same_name() {
+        use thrift::protocol::{TBinaryInputProtocol, TBinaryOutputProtocol, TSerializable};
+
+        let expected = BusRegistration {
+            identifier: Some(VehicleIdentifier {
+                manufacturer: Some("Orion".to_owned()),
+                model: Some("Orion VII".to_owned()),
+                qualifiers: Some(vec!["hybrid".to_owned()]),
+            }),
+            permit: Some(VehiclePermit { number: Some(320) }),
+        };
+
+        let mut buffer = Vec::new();
+        expected
+            .write_to_out_protocol(&mut TBinaryOutputProtocol::new(&mut buffer, true))
+            .unwrap();
+        let actual = BusRegistration::read_from_in_protocol(&mut TBinaryInputProtocol::new(
+            buffer.as_slice(),
+            true,
+        ))
+        .unwrap();
 
         assert_eq!(expected, actual)
     }

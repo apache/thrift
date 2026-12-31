@@ -49,6 +49,15 @@ struct FullMeal {
   2: required Midlayer.Dessert dessert
 }
 
+struct MealPreparation {
+  1: optional Midlayer.MealNoodle noodle
+  2: optional Midlayer.MealAids aids
+}
+
+struct Self {
+  1: optional Self next
+}
+
 struct FullMealAndDrinks {
   1: required FullMeal fullMeal
   2: optional Drink drink
