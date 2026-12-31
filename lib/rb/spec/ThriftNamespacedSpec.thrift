@@ -44,6 +44,16 @@ struct Hello {
   1: string greeting = "hello world"
 }
 
+const list<i32> DEFAULT_NUMS = [1, 2, 3]
+const set<string> DEFAULT_TAGS = ["a", "b"]
+const map<string, i32> DEFAULT_COUNTS = {"x": 1}
+
+struct NamedDefaults {
+  1: list<i32> nums = DEFAULT_NUMS
+  2: set<string> tags = DEFAULT_TAGS
+  3: map<string, i32> counts = DEFAULT_COUNTS
+}
+
 service NamespacedNonblockingService {
   Hello greeting(1:bool english)
   bool block()
