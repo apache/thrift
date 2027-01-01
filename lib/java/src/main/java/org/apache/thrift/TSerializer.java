@@ -66,7 +66,11 @@ public class TSerializer {
    */
   public byte[] serialize(TBase<?, ?> base) throws TException {
     baos_.reset();
-    base.write(protocol_);
+    try {
+      base.write(protocol_);
+    } finally {
+      protocol_.reset();
+    }
     return baos_.toByteArray();
   }
 
