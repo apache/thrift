@@ -31,6 +31,12 @@ struct KeywordFields {
   7: i32 match
 }
 
+typedef i32 Self
+
+struct KeywordType {
+  1: optional Self number
+}
+
 service KeywordMethods {
   i32 gen(1: i32 dyn, 2: i32 try)
   void try()

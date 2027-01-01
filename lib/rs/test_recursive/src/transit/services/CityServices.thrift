@@ -23,6 +23,10 @@
 
 namespace rs transit.services
 
+include "Vehicles.thrift"
+
+typedef Vehicles.VehiclePermit BusPermit
+
 enum TransitImprovements {
   TransitSignalPriority = 1
   DedicatedRightOfWay = 2

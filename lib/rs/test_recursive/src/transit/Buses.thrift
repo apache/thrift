@@ -49,6 +49,11 @@ struct Route {
   2: list<CityServices.TransitImprovements> improvements
 }
 
+struct BusRegistration {
+  1: Vehicles.VehicleIdentifier identifier
+  2: CityServices.BusPermit permit
+}
+
 service Garage {
     Bus upgradeBus(1: Bus bus)
 

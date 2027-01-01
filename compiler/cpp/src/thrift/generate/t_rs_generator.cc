@@ -127,6 +127,10 @@ private:
   // Use --gen rs:crate_prefix=super when generated files are in a submodule.
   string crate_prefix_;
 
+  // Full path of each Rust module that the generated file has a `use` for, by module name. Two
+  // modules can have the same name; only the first one gets a `use`.
+  map<string, string> imported_modules_;
+
   // File to which generated code is written.
   ofstream_with_content_based_conditional_update f_gen_;
 
@@ -134,8 +138,7 @@ private:
   void render_attributes_and_includes();
 
   // Create the closure of Rust modules referenced by this service.
-  void compute_service_referenced_modules(t_service* tservice,
-                                          set<pair<string, string>>& referenced_modules);
+  void compute_service_referenced_modules(t_service* tservice);
 
   // Write the rust representation of an enum.
   void render_enum_definition(t_enum* tenum, const string& enum_name);
@@ -282,9 +285,16 @@ private:
                                t_rs_generator::e_struct_type struct_type);
 
   // Write the rust function that deserializes a single type (i.e. i32 etc.) from its wire
-  // representation. Set `is_boxed` to `true` if the resulting value should be wrapped in a
-  // `Box::new(...)`.
-  void render_type_sync_read(const string& type_var, t_type* ttype, bool is_boxed = false);
+  // representation.
+  void render_type_sync_read(const string& type_var, t_type* ttype);
+
+  // Return how many `Box`es the rust representation of `ttype` puts around the actual type. There is
+  // one for each reference in the typedef chain to a struct, union, exception or enum (or a typedef
+  // of it) that is used before it is declared.
+  int box_depth(t_type* ttype);
+
+  // Wrap `value` in the `Box::new(...)` calls that `ttype` needs.
+  string box_value(t_type* ttype, const string& value);
 
   // Read the wire representation of a list and convert it to its corresponding rust implementation.
   // The deserialized list is stored in `list_variable`.
@@ -470,13 +480,12 @@ private:
   // otherwise.
   string visibility_qualifier(t_rs_generator::e_struct_type struct_type);
 
-  // Returns the namespace prefix for a given Thrift service. If the type is defined in the
-  // presently-computed Thrift program, then an empty string is returned.
-  string rust_namespace(t_service* tservice);
+  // Returns the prefix for a name defined in the given Thrift program: an empty string for the
+  // presently-computed program, the module name if the module has a `use`, else the full path.
+  string rust_namespace(const t_program* program);
 
-  // Returns the namespace prefix for a given Thrift type. If the type is defined in the
-  // presently-computed Thrift program, then an empty string is returned.
-  string rust_namespace(t_type* ttype);
+  // Returns the full path of the Rust module generated for a Thrift program.
+  string rust_module_path(const t_program* program);
 
   // Returns the camel-cased name for a Rust struct type. Handles the case where
   // `tstruct->get_name()` is a reserved word.
@@ -624,55 +633,34 @@ void t_rs_generator::render_attributes_and_includes() {
   // Basically, I have to find the closure of all the services and include their modules at the
   // top-level
 
-  set<pair<string, string>> referenced_modules; // set<module, namespace>
-
   // first, start by adding explicit thrift includes
-  const vector<t_program*> includes = get_program()->get_includes();
-  vector<t_program*>::const_iterator includes_iter;
-  for (includes_iter = includes.begin(); includes_iter != includes.end(); ++includes_iter) {
-    referenced_modules.insert(
-        std::make_pair((*includes_iter)->get_name(), (*includes_iter)->get_namespace("rs")));
+  for (const t_program* include : get_program()->get_includes()) {
+    imported_modules_.emplace(rust_snake_case(include->get_name()), rust_module_path(include));
   }
 
   // next, recursively iterate through all the services and add the names of any programs they
   // reference
-  const vector<t_service*> services = get_program()->get_services();
-  vector<t_service*>::const_iterator service_iter;
-  for (service_iter = services.begin(); service_iter != services.end(); ++service_iter) {
-    compute_service_referenced_modules(*service_iter, referenced_modules);
+  for (t_service* service : get_program()->get_services()) {
+    compute_service_referenced_modules(service);
   }
 
   // finally, write all the "pub use..." declarations
-  if (!referenced_modules.empty()) {
-    set<pair<string, string>>::iterator module_iter;
-    for (module_iter = referenced_modules.begin(); module_iter != referenced_modules.end();
-         ++module_iter) {
-      string module_name((*module_iter).first);
-
-      string module_namespace((*module_iter).second);
-      string_replace(module_namespace, ".", "::");
-
-      if (module_namespace.empty()) {
-        f_gen_ << "use " << crate_prefix_ << "::" << rust_snake_case(module_name) << ";" << '\n';
-      } else {
-        f_gen_ << "use " << crate_prefix_ << "::" << module_namespace << "::"
-               << rust_snake_case(module_name) << ";" << '\n';
-      }
+  if (!imported_modules_.empty()) {
+    for (const auto& module : imported_modules_) {
+      f_gen_ << "use " << module.second << ";" << '\n';
     }
     f_gen_ << '\n';
   }
 }
 
-void t_rs_generator::compute_service_referenced_modules(
-    t_service* tservice,
-    set<pair<string, string>>& referenced_modules) {
+void t_rs_generator::compute_service_referenced_modules(t_service* tservice) {
   t_service* extends = tservice->get_extends();
   if (extends) {
-    if (extends->get_program() != get_program()) {
-      referenced_modules.insert(std::make_pair(extends->get_program()->get_name(),
-                                               extends->get_program()->get_namespace("rs")));
+    const t_program* program = extends->get_program();
+    if (program != get_program()) {
+      imported_modules_.emplace(rust_snake_case(program->get_name()), rust_module_path(program));
     }
-    compute_service_referenced_modules(extends, referenced_modules);
+    compute_service_referenced_modules(extends);
   }
 }
 
@@ -743,6 +731,9 @@ void t_rs_generator::render_const_value(t_type* ttype,
                                         t_const_value* tvalue,
                                         bool is_owned,
                                         bool is_inline) {
+  t_type* declared_type = ttype;
+  ttype = get_true_type(ttype);
+
   if (!is_inline) {
     f_gen_ << indent();
   }
@@ -783,13 +774,11 @@ void t_rs_generator::render_const_value(t_type* ttype,
     default:
       throw "cannot generate const value for " + t_base_type::t_base_name(tbase_type->get_base());
     }
-  } else if (ttype->is_typedef()) {
-    render_const_value(get_true_type(ttype), tvalue, is_owned, true);
   } else if (ttype->is_enum()) {
     f_gen_ << "{" << '\n';
     indent_up();
-    f_gen_ << indent() << to_rust_type(ttype) << "::from(" << tvalue->get_integer()
-           << ")" << '\n';
+    string value(to_rust_type(ttype) + "::from(" + std::to_string(tvalue->get_integer()) + ")");
+    f_gen_ << indent() << box_value(declared_type, value) << '\n';
     indent_down();
     f_gen_ << indent() << "}";
   } else if (ttype->is_struct() || ttype->is_xception()) {
@@ -909,7 +898,7 @@ void t_rs_generator::generate_typedef(t_typedef* ttypedef) {
 //-----------------------------------------------------------------------------
 
 void t_rs_generator::generate_enum(t_enum* tenum) {
-  string enum_name(rust_camel_case(tenum->get_name()));
+  string enum_name(rust_safe_name(rust_camel_case(tenum->get_name())));
   render_enum_definition(tenum, enum_name);
   render_enum_impl(tenum, enum_name);
   render_enum_conversion(tenum, enum_name);
@@ -1324,7 +1313,8 @@ void t_rs_generator::render_result_struct_to_result_method(t_struct* tstruct) {
 
       f_gen_ << indent() << branch_statement << " let Some(e) = " << field_name << " {" << '\n';
       indent_up();
-      f_gen_ << indent() << "Err(thrift::Error::User(Box::new(e)))" << '\n';
+      f_gen_ << indent() << "Err(thrift::Error::User(Box::new("
+             << string(box_depth(tfield->get_type()), '*') << "e)))" << '\n';
       indent_down();
 
       rendered_branch_count++;
@@ -1470,11 +1460,7 @@ void t_rs_generator::render_union_sync_write(const string& union_name, t_struct*
     for (members_iter = members.begin(); members_iter != members.end(); ++members_iter) {
       t_field* member = (*members_iter);
       t_field::e_req member_req = t_field::T_REQUIRED;
-      t_type* ttype = member->get_type();
-      if (ttype->is_typedef()) {
-        // get the actual type of typedef
-        ttype = ((t_typedef*)ttype)->get_type();
-      }
+      t_type* ttype = get_true_type(member->get_type());
       string match_var((ttype->is_base_type() && !ttype->is_string()) ? "f" : "ref f");
       f_gen_ << indent() << union_name << "::" << rust_union_field_name(member) << "(" << match_var
              << ") => {" << '\n';
@@ -1741,16 +1727,8 @@ void t_rs_generator::render_struct_sync_read(const string& struct_name,
       if (is_union_field) {
         // Use the resolved (non-Box) type since Box<T>::method() isn't valid syntax.
         string resolved_type = to_rust_type(resolved);
-        bool is_boxed = false;
-        {
-          t_type* t = tfield->get_type();
-          while (t->is_typedef()) {
-            if (((t_typedef*)t)->is_forward_typedef()) { is_boxed = true; break; }
-            t = ((t_typedef*)t)->get_type();
-          }
-        }
         string read_call(resolved_type + "::read_from_in_protocol(i_prot)");
-        string val_expr = is_boxed ? "Box::new(val)" : "val";
+        string val_expr = box_value(tfield->get_type(), "val");
         bool suppress_unknown = (struct_type == T_REGULAR || struct_type == T_EXCEPTION) && is_optional(actual_field_req(tfield, struct_type));
         if (suppress_unknown) {
           f_gen_ << indent() << "match " << read_call << " {" << '\n';
@@ -1880,15 +1858,7 @@ void t_rs_generator::render_union_sync_read(const string& union_name, t_struct* 
       // value read via the resolved type is re-boxed here. Mirrors the struct
       // reader (see render_struct_sync_read).
       string member_type = to_rust_type(member_resolved);
-      bool is_boxed = false;
-      {
-        t_type* t = member->get_type();
-        while (t->is_typedef()) {
-          if (((t_typedef*)t)->is_forward_typedef()) { is_boxed = true; break; }
-          t = ((t_typedef*)t)->get_type();
-        }
-      }
-      string val_expr = is_boxed ? "Box::new(val)" : "val";
+      string val_expr = box_value(member->get_type(), "val");
       string member_read(member_type + "::read_from_in_protocol(i_prot)");
       f_gen_ << indent() << "match " << member_read << " {" << '\n';
       indent_up();
@@ -1973,7 +1943,9 @@ void t_rs_generator::render_union_sync_read(const string& union_name, t_struct* 
 }
 
 // Construct the rust representation of all supported types from the wire.
-void t_rs_generator::render_type_sync_read(const string& type_var, t_type* ttype, bool is_boxed) {
+void t_rs_generator::render_type_sync_read(const string& type_var, t_type* ttype) {
+  t_type* declared_type = ttype;
+  ttype = get_true_type(ttype);
   if (ttype->is_base_type()) {
     t_base_type* tbase_type = (t_base_type*)ttype;
     switch (tbase_type->get_base()) {
@@ -2011,22 +1983,10 @@ void t_rs_generator::render_type_sync_read(const string& type_var, t_type* ttype
     default:
       throw "compiler error: unhandled type";
     }
-  } else if (ttype->is_typedef()) {
-    // FIXME: not a fan of separate `is_boxed` parameter
-    // This is problematic because it's an optional parameter, and only comes
-    // into play once. The core issue is that I lose an important piece of type
-    // information (whether the type is a fwd ref) by unwrapping the typedef'd
-    // type and making the recursive call using it. I can't modify or wrap the
-    // generated string after the fact because it's written directly into the file,
-    // so I have to pass this parameter along. Going with this approach because it
-    // seems like the lowest-cost option to easily support recursive types.
-    t_typedef* ttypedef = (t_typedef*)ttype;
-    render_type_sync_read(type_var, ttypedef->get_type(), ttypedef->is_forward_typedef());
-    return;
   } else if (ttype->is_enum() || ttype->is_struct() || ttype->is_xception()) {
     string read_call(to_rust_type(ttype) + "::read_from_in_protocol(i_prot)?");
-    read_call = is_boxed ? "Box::new(" + read_call + ")" : read_call;
-    f_gen_ << indent() << "let " << type_var << " = " << read_call << ";" << '\n';
+    f_gen_ << indent() << "let " << type_var << " = " << box_value(declared_type, read_call) << ";"
+           << '\n';
     return;
   } else if (ttype->is_map()) {
     render_map_sync_read((t_map*)ttype, type_var);
@@ -2040,6 +2000,31 @@ void t_rs_generator::render_type_sync_read(const string& type_var, t_type* ttype
   }
 
   throw "cannot read unsupported type " + ttype->get_name();
+}
+
+int t_rs_generator::box_depth(t_type* ttype) {
+  t_type* resolved = get_true_type(ttype);
+  if (resolved->is_base_type() || resolved->is_container()) {
+    return 0;
+  }
+
+  int depth = 0;
+  while (ttype->is_typedef()) {
+    t_typedef* ttypedef = (t_typedef*)ttype;
+    if (ttypedef->is_forward_typedef()) {
+      depth++;
+    }
+    ttype = ttypedef->get_type();
+  }
+  return depth;
+}
+
+string t_rs_generator::box_value(t_type* ttype, const string& value) {
+  string boxed = value;
+  for (int depth = box_depth(ttype); depth > 0; depth--) {
+    boxed = "Box::new(" + boxed + ")";
+  }
+  return boxed;
 }
 
 // Construct the rust representation of a list from the wire.
@@ -2057,11 +2042,12 @@ void t_rs_generator::render_list_sync_read(t_list* tlist, const string& list_var
   t_type* resolved_elem = get_true_type(elem_type);
   bool elem_is_union = resolved_elem->is_struct() && ((t_struct*)resolved_elem)->is_union();
   if (elem_is_union) {
+    string elem_expr = box_value(elem_type, "elem");
     string resolved_type = to_rust_type(resolved_elem);
     string read_call(resolved_type + "::read_from_in_protocol(i_prot)");
     f_gen_ << indent() << "match " << read_call << " {" << '\n';
     indent_up();
-    f_gen_ << indent() << "Ok(elem) => { " << list_var << ".push(Box::new(elem)); }," << '\n';
+    f_gen_ << indent() << "Ok(elem) => { " << list_var << ".push(" << elem_expr << "); }," << '\n';
     f_gen_ << indent() << "Err(thrift::Error::Protocol(ref e)) if e.kind == ProtocolErrorKind::UnknownUnionVariant => { continue; }," << '\n';
     f_gen_ << indent() << "Err(e) => return Err(e)," << '\n';
     indent_down();
@@ -2092,11 +2078,12 @@ void t_rs_generator::render_set_sync_read(t_set* tset, const string& set_var) {
   t_type* resolved_elem = get_true_type(elem_type);
   bool elem_is_union = resolved_elem->is_struct() && ((t_struct*)resolved_elem)->is_union();
   if (elem_is_union) {
+    string elem_expr = box_value(elem_type, "elem");
     string resolved_type = to_rust_type(resolved_elem);
     string read_call(resolved_type + "::read_from_in_protocol(i_prot)");
     f_gen_ << indent() << "match " << read_call << " {" << '\n';
     indent_up();
-    f_gen_ << indent() << "Ok(elem) => { " << set_var << ".insert(Box::new(elem)); }," << '\n';
+    f_gen_ << indent() << "Ok(elem) => { " << set_var << ".insert(" << elem_expr << "); }," << '\n';
     f_gen_ << indent() << "Err(thrift::Error::Protocol(ref e)) if e.kind == ProtocolErrorKind::UnknownUnionVariant => { continue; }," << '\n';
     f_gen_ << indent() << "Err(e) => return Err(e)," << '\n';
     indent_down();
@@ -2132,14 +2119,15 @@ void t_rs_generator::render_map_sync_read(t_map* tmap, const string& map_var) {
     // Read key
     string key_elem_var = tmp("map_key_");
     if (key_is_union) {
+      string elem_expr = box_value(key_type, "elem");
       string key_read(to_rust_type(resolved_key) + "::read_from_in_protocol(i_prot)");
       f_gen_ << indent() << "let " << key_elem_var << " = match " << key_read << " {" << '\n';
       indent_up();
-      f_gen_ << indent() << "Ok(val) => val," << '\n';
+      f_gen_ << indent() << "Ok(elem) => " << elem_expr << "," << '\n';
       f_gen_ << indent() << "Err(thrift::Error::Protocol(ref e)) if e.kind == ProtocolErrorKind::UnknownUnionVariant => {" << '\n';
       indent_up();
       // Skip the value and continue to next entry
-      render_type_sync_read(tmp("discard_"), val_type);
+      f_gen_ << indent() << "i_prot.skip(" << to_rust_field_type_enum(val_type) << ")?;" << '\n';
       f_gen_ << indent() << "continue;" << '\n';
       indent_down();
       f_gen_ << indent() << "}," << '\n';
@@ -2152,10 +2140,11 @@ void t_rs_generator::render_map_sync_read(t_map* tmap, const string& map_var) {
     // Read value
     string val_elem_var = tmp("map_val_");
     if (val_is_union) {
+      string elem_expr = box_value(val_type, "elem");
       string val_read(to_rust_type(resolved_val) + "::read_from_in_protocol(i_prot)");
       f_gen_ << indent() << "match " << val_read << " {" << '\n';
       indent_up();
-      f_gen_ << indent() << "Ok(val) => { " << map_var << ".insert(" << key_elem_var << ", val); }," << '\n';
+      f_gen_ << indent() << "Ok(elem) => { " << map_var << ".insert(" << key_elem_var << ", " << elem_expr << "); }," << '\n';
       f_gen_ << indent() << "Err(thrift::Error::Protocol(ref e)) if e.kind == ProtocolErrorKind::UnknownUnionVariant => { continue; }," << '\n';
       f_gen_ << indent() << "Err(e) => return Err(e)," << '\n';
       indent_down();
@@ -2235,7 +2224,7 @@ void t_rs_generator::render_sync_client_trait(t_service* tservice) {
   string extension = "";
   if (tservice->get_extends()) {
     t_service* extends = tservice->get_extends();
-    extension = " : " + rust_namespace(extends) + rust_sync_client_trait_name(extends);
+    extension = " : " + rust_namespace(extends->get_program()) + rust_sync_client_trait_name(extends);
   }
 
   render_rustdoc((t_doc*)tservice);
@@ -2267,7 +2256,7 @@ void t_rs_generator::render_sync_client_marker_trait(t_service* tservice) {
 
 void t_rs_generator::render_sync_client_marker_trait_impls(t_service* tservice,
                                                            const string& impl_struct_name) {
-  f_gen_ << indent() << "impl " << SYNC_CLIENT_GENERIC_BOUND_VARS << " " << rust_namespace(tservice)
+  f_gen_ << indent() << "impl " << SYNC_CLIENT_GENERIC_BOUND_VARS << " " << rust_namespace(tservice->get_program())
          << rust_sync_client_marker_trait_name(tservice) << " for " << impl_struct_name
          << SYNC_CLIENT_GENERIC_BOUND_VARS << " " << SYNC_CLIENT_GENERIC_BOUNDS << " {}" << '\n';
 
@@ -2359,7 +2348,7 @@ string t_rs_generator::sync_client_marker_traits_for_extension(t_service* tservi
   t_service* extends = tservice->get_extends();
   if (extends) {
     marker_extension
-        = " + " + rust_namespace(extends) + rust_sync_client_marker_trait_name(extends);
+        = " + " + rust_namespace(extends->get_program()) + rust_sync_client_marker_trait_name(extends);
     marker_extension = marker_extension + sync_client_marker_traits_for_extension(extends);
   }
 
@@ -2584,7 +2573,7 @@ void t_rs_generator::render_sync_handler_trait(t_service* tservice) {
   string extension = "";
   if (tservice->get_extends() != nullptr) {
     t_service* extends = tservice->get_extends();
-    extension = " : " + rust_namespace(extends) + rust_sync_handler_trait_name(extends);
+    extension = " : " + rust_namespace(extends->get_program()) + rust_sync_handler_trait_name(extends);
   }
 
   const std::vector<t_function*> functions = tservice->get_functions();
@@ -2694,7 +2683,7 @@ void t_rs_generator::render_sync_processor_definition_and_impl(t_service* tservi
 }
 
 void t_rs_generator::render_sync_process_delegation_functions(t_service* tservice) {
-  string actual_processor(rust_namespace(tservice) + rust_sync_processor_impl_name(tservice));
+  string actual_processor(rust_namespace(tservice->get_program()) + rust_sync_processor_impl_name(tservice));
 
   vector<t_function*> functions = tservice->get_functions();
   vector<t_function*>::iterator func_iter;
@@ -2859,7 +2848,7 @@ void t_rs_generator::render_sync_handler_failed_user_exception_branch(t_function
     t_field* xception_field = (*xception_iter);
 
     string if_statement(branches_rendered == 0 ? "if usr_err" : "} else if usr_err");
-    string exception_type(to_rust_type(xception_field->get_type()));
+    string exception_type(to_rust_type(get_true_type(xception_field->get_type())));
     f_gen_ << indent() << if_statement << ".downcast_ref::<" << exception_type << ">().is_some() {"
            << '\n';
     indent_up();
@@ -2881,7 +2870,7 @@ void t_rs_generator::render_sync_handler_failed_user_exception_branch(t_function
       t_field* member = (*xception_members_iter);
       string member_name(rust_field_name(member));
       if (member == xception_field) {
-        members << member_name << ": Some(*err), ";
+        members << member_name << ": Some(" << box_value(member->get_type(), "*err") << "), ";
       } else {
         members << member_name << ": None, ";
       }
@@ -3088,13 +3077,15 @@ string t_rs_generator::to_rust_type(t_type* ttype) {
     }
   } else if (ttype->is_typedef()) {
     t_typedef* ttypedef = (t_typedef*)ttype;
-    string rust_type = rust_namespace(ttype) + ttypedef->get_symbolic();
-    rust_type = ttypedef->is_forward_typedef() ? "Box<" + rust_type + ">" : rust_type;
-    return rust_type;
+    if (ttypedef->is_forward_typedef()) {
+      string rust_type = to_rust_type(ttypedef->get_type());
+      return box_depth(ttypedef) > 0 ? "Box<" + rust_type + ">" : rust_type;
+    }
+    return rust_namespace(ttype->get_program()) + rust_safe_name(ttypedef->get_symbolic());
   } else if (ttype->is_enum()) {
-    return rust_namespace(ttype) + rust_camel_case(ttype->get_name());
+    return rust_namespace(ttype->get_program()) + rust_safe_name(rust_camel_case(ttype->get_name()));
   } else if (ttype->is_struct() || ttype->is_xception()) {
-    return rust_namespace(ttype) + rust_camel_case(ttype->get_name());
+    return rust_namespace(ttype->get_program()) + rust_struct_name((t_struct*)ttype);
   } else if (ttype->is_map()) {
     t_map* tmap = (t_map*)ttype;
     return "BTreeMap<" + to_rust_type(tmap->get_key_type()) + ", "
@@ -3111,8 +3102,9 @@ string t_rs_generator::to_rust_type(t_type* ttype) {
 }
 
 string t_rs_generator::to_rust_const_type(t_type* ttype) {
-  if (ttype->is_base_type()) {
-    t_base_type* tbase_type = ((t_base_type*)ttype);
+  t_type* resolved = get_true_type(ttype);
+  if (resolved->is_base_type()) {
+    t_base_type* tbase_type = ((t_base_type*)resolved);
     if (tbase_type->get_base() == t_base_type::TYPE_STRING) {
       if (tbase_type->is_binary()) {
         return "&[u8]";
@@ -3265,20 +3257,26 @@ string t_rs_generator::visibility_qualifier(t_rs_generator::e_struct_type struct
   }
 }
 
-string t_rs_generator::rust_namespace(t_service* tservice) {
-  if (tservice->get_program()->get_name() != get_program()->get_name()) {
-    return rust_snake_case(tservice->get_program()->get_name()) + "::";
-  } else {
+string t_rs_generator::rust_namespace(const t_program* program) {
+  string module_path(rust_module_path(program));
+  if (module_path == rust_module_path(get_program())) {
     return "";
   }
+  string module_name(rust_snake_case(program->get_name()));
+  map<string, string>::const_iterator imported = imported_modules_.find(module_name);
+  if (imported != imported_modules_.end() && imported->second == module_path) {
+    return module_name + "::";
+  }
+  return module_path + "::";
 }
 
-string t_rs_generator::rust_namespace(t_type* ttype) {
-  if (ttype->get_program()->get_name() != get_program()->get_name()) {
-    return rust_snake_case(ttype->get_program()->get_name()) + "::";
-  } else {
-    return "";
+string t_rs_generator::rust_module_path(const t_program* program) {
+  string module_namespace(program->get_namespace("rs"));
+  string_replace(module_namespace, ".", "::");
+  if (!module_namespace.empty()) {
+    module_namespace += "::";
   }
+  return crate_prefix_ + "::" + module_namespace + rust_snake_case(program->get_name());
 }
 
 bool t_rs_generator::is_reserved(const string& name) {

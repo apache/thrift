@@ -34,6 +34,15 @@ struct Ramen {
   3: brothType broth
 }
 
+enum Self {
+  counter,
+  table,
+}
+
+struct Seat {
+  1: optional Self place
+}
+
 struct Napkin {
   // empty
 }

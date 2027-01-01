@@ -21,17 +21,20 @@ SUBDIRS = .
 
 THRIFT = $(top_builddir)/compiler/cpp/thrift
 
-stubs: CityServices.thrift $(THRIFT)
+stubs: CityServices.thrift Vehicles.thrift $(THRIFT)
 	$(THRIFT) -I . -out . --gen rs CityServices.thrift
+	$(THRIFT) -I . -out . --gen rs Vehicles.thrift
 
 check: stubs
 
 clean-local:
 	-$(RM) city_services.rs
+	-$(RM) vehicles.rs
 
 distdir:
 	$(MAKE) $(AM_MAKEFLAGS) distdir-am
 
 EXTRA_DIST = \
 	mod.rs \
-	CityServices.thrift
+	CityServices.thrift \
+	Vehicles.thrift

@@ -75,6 +75,9 @@ Breaking changes are minimized. When they are made they will be outlined below w
 * The TLS example above now uses rustls's `aws_lc_rs` provider, which prefers post-quantum key exchange
   (X25519MLKEM768); rustls 0.23.48 deprecates the `ring` provider, which has none. Existing configurations keep
   working. aws-lc-rs needs a C compiler; see its [requirements](https://aws.github.io/aws-lc-rs/requirements/).
+* **[THRIFT-6667]** - If `throws` names an exception through a typedef that comes before the exception in the
+  file, handlers must return `Err` instead of `Box<Err>`, and clients get `Err`. Handlers that return `Box<Err>`
+  still compile, but clients then get an `ApplicationError`.
 
 ##### Thrift 0.15.0
 

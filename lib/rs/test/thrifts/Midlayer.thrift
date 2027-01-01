@@ -60,6 +60,9 @@ struct Meal {
   2: Base_Two.Ramen ramen
 }
 
+typedef Base_One.Noodle MealNoodle
+typedef list<Base_One.MeasuringAids> MealAids
+
 union Dessert  {
   1: string port
   2: string iceWine
