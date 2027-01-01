@@ -50,8 +50,8 @@ namespace Thrift.Transport
 
             DesiredBufferSize = bufSize;
 
-            WriteBuffer = new Client.TMemoryBufferTransport(InnerTransport.Configuration, bufSize);
-            ReadBuffer = new Client.TMemoryBufferTransport(InnerTransport.Configuration, bufSize);
+            WriteBuffer = new Client.TMemoryBufferTransport(InnerTransport.Configuration, bufSize, fixedCapacity: true);
+            ReadBuffer = new Client.TMemoryBufferTransport(InnerTransport.Configuration, bufSize, fixedCapacity: true);
 
             Debug.Assert(DesiredBufferSize == ReadBuffer.Capacity);
             Debug.Assert(DesiredBufferSize == WriteBuffer.Capacity);
