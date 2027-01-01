@@ -39,6 +39,7 @@ class TBinaryProtocolAccelerated extends TBinaryProtocol
         bool $strictRead = false,
         bool $strictWrite = true,
         int $maxStringSize = self::DEFAULT_MAX_STRING_SIZE,
+        int $maxContainerSize = 0,
     ) {
         // If the transport doesn't implement putBack, wrap it in a
         // TBufferedTransport (which does)
@@ -60,7 +61,7 @@ class TBinaryProtocolAccelerated extends TBinaryProtocol
         if (!method_exists($trans, 'putBack')) {
             $trans = new TBufferedTransport($trans);
         }
-        parent::__construct($trans, $strictRead, $strictWrite, $maxStringSize);
+        parent::__construct($trans, $strictRead, $strictWrite, $maxStringSize, $maxContainerSize);
     }
 
     public function isStrictRead(): bool

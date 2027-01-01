@@ -35,11 +35,12 @@ class TCompactProtocolFactory implements TProtocolFactory
 {
     public function __construct(
         private int $maxStringSize = TCompactProtocol::DEFAULT_MAX_STRING_SIZE,
+        private int $maxContainerSize = 0,
     ) {
     }
 
     public function getProtocol(TTransport $trans): TCompactProtocol
     {
-        return new TCompactProtocol($trans, $this->maxStringSize);
+        return new TCompactProtocol($trans, $this->maxStringSize, $this->maxContainerSize);
     }
 }

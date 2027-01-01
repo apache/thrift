@@ -195,10 +195,14 @@ class TJSONProtocol extends TProtocol
      * A JSON string or number has no length in front of it, so the maximum
      * applies to the bytes it takes on the wire as they are read. A maximum
      * of 0 means no limit.
+     *
+     * @param int $maxContainerSize the largest number of elements a list, set or map
+     *                              may declare; 0 or less means no limit
      */
     public function __construct(
         TTransport $trans,
         protected int $maxStringSize = self::DEFAULT_MAX_STRING_SIZE,
+        protected int $maxContainerSize = 0,
     ) {
         parent::__construct($trans);
         $this->context = new BaseContext();
@@ -713,12 +717,26 @@ class TJSONProtocol extends TProtocol
         return 0;
     }
 
+    private function readContainerSize(): int
+    {
+        $count = $this->readJSONIntegerAsString();
+        // Compare before intval(), which can turn an overflowing exponent into zero.
+        if ($this->maxContainerSize > 0 && $count > $this->maxContainerSize) {
+            throw new TProtocolException(
+                "Container size exceeds the maximum ($this->maxContainerSize)",
+                TProtocolException::SIZE_LIMIT
+            );
+        }
+
+        return intval($count);
+    }
+
     public function readMapBegin(?int &$keyType, ?int &$valType, ?int &$size): int
     {
         $this->readJSONArrayStart();
         $keyType = $this->getTypeIDForTypeName($this->readJSONString(false));
         $valType = $this->getTypeIDForTypeName($this->readJSONString(false));
-        $size = $this->readJSONInteger();
+        $size = $this->readContainerSize();
         $this->readJSONObjectStart();
 
         return 0;
@@ -736,7 +754,7 @@ class TJSONProtocol extends TProtocol
     {
         $this->readJSONArrayStart();
         $elemType = $this->getTypeIDForTypeName($this->readJSONString(false));
-        $size = $this->readJSONInteger();
+        $size = $this->readContainerSize();
 
         return 1;
     }
@@ -752,7 +770,7 @@ class TJSONProtocol extends TProtocol
     {
         $this->readJSONArrayStart();
         $elemType = $this->getTypeIDForTypeName($this->readJSONString(false));
-        $size = $this->readJSONInteger();
+        $size = $this->readContainerSize();
 
         return 1;
     }
