@@ -49,13 +49,19 @@ use constant IS_BIG_ENDIAN  => unpack('h*', pack('s', 1)) =~ m/01/;
 #
 use constant DEFAULT_MAX_STRING_SIZE => 16384000;
 
+#
+# The third argument is the largest number of elements a list, set or map may
+# declare. There is no maximum unless one is given, and 0 or less means none.
+#
 sub new
 {
-    my $classname     = shift;
-    my $trans         = shift;
-    my $maxStringSize = shift;
+    my $classname        = shift;
+    my $trans            = shift;
+    my $maxStringSize    = shift;
+    my $maxContainerSize = shift;
     my $self      = $classname->SUPER::new($trans);
     $self->{maxStringSize} = defined $maxStringSize ? $maxStringSize : DEFAULT_MAX_STRING_SIZE;
+    $self->{maxContainerSize} = defined $maxContainerSize ? $maxContainerSize : 0;
 
     return bless($self,$classname);
 }
@@ -68,6 +74,19 @@ sub checkStringSize
     if ($self->{maxStringSize} && $len > $self->{maxStringSize}) {
         die Thrift::TProtocolException->new(
             "String size ($len) larger than the maximum ($self->{maxStringSize})",
+            Thrift::TProtocolException::SIZE_LIMIT);
+    }
+}
+
+sub checkContainerSize
+{
+    my $self = shift;
+    my $size = shift;
+
+    my $max = $self->{maxContainerSize};
+    if ($max && $max > 0 && $size > $max) {
+        die Thrift::TProtocolException->new(
+            "Container size ($size) larger than the maximum ($max)",
             Thrift::TProtocolException::SIZE_LIMIT);
     }
 }
@@ -350,6 +369,7 @@ sub readMapBegin
     if ($$size < 0) {
         die Thrift::TProtocolException->new('Negative size', Thrift::TProtocolException::NEGATIVE_SIZE);
     }
+    $self->checkContainerSize($$size);
     return $result;
 }
 
@@ -370,6 +390,7 @@ sub readListBegin
     if ($$size < 0) {
         die Thrift::TProtocolException->new('Negative size', Thrift::TProtocolException::NEGATIVE_SIZE);
     }
+    $self->checkContainerSize($$size);
     return $result;
 }
 
@@ -390,6 +411,7 @@ sub readSetBegin
     if ($$size < 0) {
         die Thrift::TProtocolException->new('Negative size', Thrift::TProtocolException::NEGATIVE_SIZE);
     }
+    $self->checkContainerSize($$size);
     return $result;
 }
 
@@ -544,10 +566,12 @@ use version 0.77; our $VERSION = version->declare("$Thrift::VERSION");
 
 sub new
 {
-    my $classname     = shift;
-    my $maxStringSize = shift;
+    my $classname        = shift;
+    my $maxStringSize    = shift;
+    my $maxContainerSize = shift;
     my $self      = $classname->SUPER::new();
-    $self->{maxStringSize} = $maxStringSize;
+    $self->{maxStringSize}    = $maxStringSize;
+    $self->{maxContainerSize} = $maxContainerSize;
 
     return bless($self,$classname);
 }
@@ -556,7 +580,7 @@ sub getProtocol{
     my $self  = shift;
     my $trans = shift;
 
-    return Thrift::BinaryProtocol->new($trans, $self->{maxStringSize});
+    return Thrift::BinaryProtocol->new($trans, $self->{maxStringSize}, $self->{maxContainerSize});
 }
 
 1;
