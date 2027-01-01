@@ -45,7 +45,8 @@ php_DATA = \
 
 phpbasedir = $(phpdir)/Base
 phpbase_DATA = \
-	lib/Base/TBase.php
+	lib/Base/TBase.php \
+	lib/Base/TStructSerialization.php
 
 phpclassloaderdir = $(phpdir)/ClassLoader
 phpclassloader_DATA = \
