@@ -842,7 +842,9 @@ void t_php_generator::generate_php_type_spec(ostream& out, t_type* t) {
   indent(out) << "'type' => " << type_to_enum(t) << "," << '\n';
 
   if (t->is_base_type()) {
-    // Noop, type is all we need
+    if (t->is_binary()) {
+      indent(out) << "'binary' => true," << '\n';
+    }
   } else if (t->is_struct() || t->is_xception() || t->is_enum()) {
     indent(out) << "'class' => '" << php_namespace(t->get_program()) << t->get_name() << "',"
                 << '\n';
@@ -2339,7 +2341,7 @@ void t_php_generator::generate_deserialize_field(ostream& out,
             throw "compiler error: cannot serialize void field in a struct: " + name;
             break;
           case t_base_type::TYPE_STRING:
-            out << "readString($" << name << ");";
+            out << (type->is_binary() ? "readBinary($" : "readString($") << name << ");";
             break;
           case t_base_type::TYPE_BOOL:
             out << "readBool($" << name << ");";
@@ -2583,7 +2585,7 @@ void t_php_generator::generate_serialize_field(ostream& out, t_field* tfield, st
           throw "compiler error: cannot serialize void field in a struct: " + name;
           break;
         case t_base_type::TYPE_STRING:
-          out << "writeString($" << name << ");";
+          out << (type->is_binary() ? "writeBinary($" : "writeString($") << name << ");";
           break;
         case t_base_type::TYPE_BOOL:
           out << "writeBool($" << name << ");";

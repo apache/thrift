@@ -25,7 +25,10 @@ namespace Test\Thrift\Integration\Lib\Protocol;
 
 use PHPUnit\Framework\TestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
+use Thrift\Exception\TProtocolException;
 use Thrift\Protocol\TJSONProtocol;
+use Thrift\Protocol\TMultiplexedProtocol;
 use Thrift\Transport\TMemoryBuffer;
 use Basic\ThriftTest\Insanity;
 use Basic\ThriftTest\Numberz;
@@ -65,6 +68,73 @@ class TJSONProtocolTest extends TestCase
         $service = new \Basic\ThriftTest\ThriftTestClient($input, $this->protocol);
         $result = $service->testString('test');
         $this->assertSame('successResponse', $result);
+    }
+
+    #[TestWith([\Basic\ThriftTest\ThriftTest_testBinary_args::class])]
+    #[TestWith([\ValidateOop\ThriftTest\ThriftTest_testBinary_args::class])]
+    public function testBinaryField(string $argsClass): void
+    {
+        $protocol = new TMultiplexedProtocol($this->protocol, 'service');
+        $args = new $argsClass(['thing' => "\x00\xff"]);
+        $args->write($protocol);
+        $this->assertSame('{"1":{"str":"AP8="}}', $this->transport->getBuffer());
+
+        $decoded = new $argsClass();
+        $decoded->read($protocol);
+        $this->assertSame($args->thing, $decoded->thing);
+    }
+
+    public function testUnpaddedBinaryFromCpp(): void
+    {
+        $this->transport->write('{"1":{"str":"AP8"}}');
+        $args = new \Basic\ThriftTest\ThriftTest_testBinary_args();
+        $args->read($this->protocol);
+        $this->assertSame("\x00\xff", $args->thing);
+    }
+
+    public function testInvalidBinary(): void
+    {
+        $this->transport->write('{"1":{"str":"!"}}');
+        $args = new \Basic\ThriftTest\ThriftTest_testBinary_args();
+        $this->expectException(TProtocolException::class);
+        $this->expectExceptionCode(TProtocolException::INVALID_DATA);
+        $args->read($this->protocol);
+    }
+
+    #[TestWith([\Basic\ThriftTest\OptionalBinary::class])]
+    #[TestWith([\ValidateOop\ThriftTest\OptionalBinary::class])]
+    public function testBinarySetAndMap(string $structClass): void
+    {
+        // PHP stores these numeric strings as integer array keys.
+        $value = new $structClass(['bin_set' => ['123' => true], 'bin_map' => ['456' => 42]]);
+        $value->write($this->protocol);
+        $this->assertSame(
+            '{"1":{"set":["str",1,"MTIz"]},"2":{"map":["str","i32",1,{"NDU2":42}]}}',
+            $this->transport->getBuffer()
+        );
+        $decoded = new $structClass();
+        $decoded->read($this->protocol);
+        $this->assertSame($value->bin_set, $decoded->bin_set);
+        $this->assertSame($value->bin_map, $decoded->bin_map);
+    }
+
+    public function testBinaryException(): void
+    {
+        $value = new \ValidateOop\TestValidators\BinaryError([
+            'detail' => 'abc',
+            'entries' => ['key' => 'abc'],
+            'chunks' => ['', 'abc'],
+        ]);
+        $value->write($this->protocol);
+        $this->assertSame(
+            '{"1":{"str":"YWJj"},"2":{"map":["str","str",1,{"a2V5":"YWJj"}]},"3":{"lst":["str",2,"","YWJj"]}}',
+            $this->transport->getBuffer()
+        );
+        $decoded = new \ValidateOop\TestValidators\BinaryError();
+        $decoded->read($this->protocol);
+        $this->assertSame($value->detail, $decoded->detail);
+        $this->assertSame($value->entries, $decoded->entries);
+        $this->assertSame($value->chunks, $decoded->chunks);
     }
 
     #[DataProvider('writeDataProvider')]

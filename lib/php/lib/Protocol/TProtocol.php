@@ -133,6 +133,11 @@ abstract class TProtocol
 
     abstract public function writeString(string $str): int;
 
+    public function writeBinary(string $str): int
+    {
+        return $this->writeString($str);
+    }
+
     abstract public function writeUuid(string $uuid): int;
 
     abstract public function readMessageBegin(?string &$name, ?int &$type, ?int &$seqid): int;
@@ -172,6 +177,11 @@ abstract class TProtocol
     abstract public function readDouble(?float &$dub): int;
 
     abstract public function readString(?string &$str): int;
+
+    public function readBinary(?string &$str): int
+    {
+        return $this->readString($str);
+    }
 
     abstract public function readUuid(?string &$uuid): int;
 
