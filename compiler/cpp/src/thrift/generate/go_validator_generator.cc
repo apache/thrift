@@ -44,7 +44,7 @@
 #include <sys/types.h>
 
 std::string go_validator_generator::get_field_reference_name(t_field* field) {
-  t_type* type(field->get_type());
+  t_type* type(field->get_type()->get_true_type());
   std::string tgt;
   t_const_value* def_value;
   go_generator->get_publicized_name_and_def_value(field, &tgt, &def_value);
@@ -178,12 +178,28 @@ void go_validator_generator::generate_field_validator(std::ostream& out,
       out << indent() << "}" << '\n';
     }
     return;
-  } else if (type->is_list()) {
-    return generate_list_field_validator(out, context);
-  } else if (type->is_set()) {
-    return generate_set_field_validator(out, context);
-  } else if (type->is_map()) {
-    return generate_map_field_validator(out, context);
+  } else if (type->is_container()) {
+    // An optional container with a default value is a pointer, nil while the
+    // field is unset.
+    const bool is_pointer = context.tgt[0] == '*';
+    if (is_pointer) {
+      out << indent() << "if " << context.tgt.substr(1) << " != nil {" << '\n';
+      indent_up();
+    }
+    generator_context ctx(context);
+    ctx.type = type;
+    if (type->is_list()) {
+      generate_list_field_validator(out, ctx);
+    } else if (type->is_set()) {
+      generate_set_field_validator(out, ctx);
+    } else {
+      generate_map_field_validator(out, ctx);
+    }
+    if (is_pointer) {
+      indent_down();
+      out << indent() << "}" << '\n';
+    }
+    return;
   } else if (type->is_struct() || type->is_xception()) {
     return generate_struct_field_validator(out, context);
   }
@@ -852,7 +868,9 @@ void go_validator_generator::generate_list_field_validator(std::ostream& out,
       out << indent() << "for i := 0; i < len(" << context.tgt << "); i++ {" << '\n';
       indent_up();
       std::string src = GenID("_elem");
-      out << indent() << src << " := " << context.tgt << "[i]" << '\n';
+      const bool is_pointer = context.tgt[0] == '*';
+      out << indent() << src << " := " << (is_pointer ? "(" + context.tgt + ")" : context.tgt)
+          << "[i]" << '\n';
       t_type* elem_type;
       if (context.type->is_list()) {
         elem_type = ((t_list*)context.type)->get_elem_type();

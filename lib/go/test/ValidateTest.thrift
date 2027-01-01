@@ -122,3 +122,15 @@ struct UnsetReferenceTest {
         8: Bounded Nested (vt.skip = "false")
         9: optional Bounded Unchecked
 }
+
+typedef list<i32> Integers
+typedef i32 Level
+
+// Optional containers with a default value, which are pointers in Go.
+struct UnsetContainerTest {
+        1: optional list<i32> Numbers = [1] (vt.min_size = "1", vt.max_size = "2", vt.elem.ge = "0")
+        2: optional set<string> Names = ["a"] (vt.min_size = "1", vt.max_size = "2", vt.elem.min_size = "1")
+        3: optional map<string, i32> Counts = {"a": 1} (vt.min_size = "1", vt.max_size = "2", vt.key.min_size = "1", vt.value.ge = "0")
+        4: optional Integers Aliased = [1] (vt.min_size = "1", vt.elem.ge = "0")
+        5: optional Level AliasedLevel (vt.ge = "0")
+}

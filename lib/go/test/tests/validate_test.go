@@ -557,6 +557,7 @@ func TestValidateWithUnsetFields(t *testing.T) {
 		"AnnotationCompatibleTest": validatetest.NewAnnotationCompatibleTest(),
 		"Bounded":                  validatetest.NewBounded(),
 		"UnsetReferenceTest":       validatetest.NewUnsetReferenceTest(),
+		"UnsetContainerTest":       validatetest.NewUnsetContainerTest(),
 	} {
 		func() {
 			defer func() {
@@ -628,5 +629,45 @@ func TestSkipReferenceAndUnsetStruct(t *testing.T) {
 	ur.Unchecked = &validatetest.Bounded{X: -1}
 	if err := ur.Validate(); err != nil {
 		t.Errorf("Unchecked has no rule, got %v", err)
+	}
+}
+
+// The rules of an optional container with a default value apply once the field
+// is set.
+func TestValidateDefaultedContainers(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		set    func(*validatetest.UnsetContainerTest)
+		failed string
+	}{
+		{"valid", func(c *validatetest.UnsetContainerTest) {
+			c.Numbers, c.Names, c.Counts = &[]int32{1}, &[]string{"a"}, &map[string]int32{"a": 1}
+		}, ""},
+		{"short list", func(c *validatetest.UnsetContainerTest) { c.Numbers = &[]int32{} }, "vt.min_size"},
+		{"list element", func(c *validatetest.UnsetContainerTest) { c.Numbers = &[]int32{-1} }, "vt.ge"},
+		{"long set", func(c *validatetest.UnsetContainerTest) { c.Names = &[]string{"a", "b", "c"} }, "vt.max_size"},
+		{"set element", func(c *validatetest.UnsetContainerTest) { c.Names = &[]string{""} }, "vt.min_size"},
+		{"short map", func(c *validatetest.UnsetContainerTest) { c.Counts = &map[string]int32{} }, "vt.min_size"},
+		{"map key", func(c *validatetest.UnsetContainerTest) { c.Counts = &map[string]int32{"": 1} }, "vt.min_size"},
+		{"map value", func(c *validatetest.UnsetContainerTest) { c.Counts = &map[string]int32{"a": -1} }, "vt.ge"},
+		{"short typedef list", func(c *validatetest.UnsetContainerTest) { c.Aliased = &validatetest.Integers{} }, "vt.min_size"},
+		{"typedef list element", func(c *validatetest.UnsetContainerTest) { c.Aliased = &validatetest.Integers{-1} }, "vt.ge"},
+		{"typedef integer", func(c *validatetest.UnsetContainerTest) { c.AliasedLevel = new(validatetest.Level(-1)) }, "vt.ge"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := validatetest.NewUnsetContainerTest()
+			tc.set(c)
+			err := c.Validate()
+			if tc.failed == "" {
+				if err != nil {
+					t.Errorf("Validate() = %v", err)
+				}
+				return
+			}
+			var ve *thrift.ValidationError
+			if !errors.As(err, &ve) || ve.Check() != tc.failed {
+				t.Errorf("Validate() = %v, want a %s failure", err, tc.failed)
+			}
+		})
 	}
 }
