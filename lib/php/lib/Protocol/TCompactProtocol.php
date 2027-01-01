@@ -285,6 +285,7 @@ class TCompactProtocol extends TProtocol
                     self::$ctypes[$val_type]);
         }
         $this->containers[] = $this->state;
+        $this->state = TCompactProtocol::STATE_CONTAINER_WRITE;
 
         return $written;
     }
@@ -331,7 +332,7 @@ class TCompactProtocol extends TProtocol
 
             return $this->writeFieldHeader($ctype, $this->boolFid);
         } elseif ($this->state == TCompactProtocol::STATE_CONTAINER_WRITE) {
-            return $this->writeByte($bool ? 1 : 0);
+            return $this->writeByte($bool ? self::COMPACT_TRUE : self::COMPACT_FALSE);
         } else {
             throw new TProtocolException('Invalid state in compact protocol');
         }
@@ -588,7 +589,7 @@ class TCompactProtocol extends TProtocol
         } elseif ($this->state == TCompactProtocol::STATE_CONTAINER_READ) {
             $byte = null;
             $result = $this->readByte($byte);
-            $bool = (bool) $byte;
+            $bool = $byte === self::COMPACT_TRUE;
 
             return $result;
         } else {
