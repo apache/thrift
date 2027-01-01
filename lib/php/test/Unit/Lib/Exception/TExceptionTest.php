@@ -36,8 +36,7 @@ class TExceptionTest extends TestCase
 {
     public function testTmethodMirrorsTBase(): void
     {
-        // Guard against future drift between the HackTown-duplicated
-        // serialization helpers on TBase and TException.
+        // The shared trait reads static::$tmethod, so the two maps must stay aligned.
         $this->assertSame(TBase::$tmethod, TException::$tmethod);
     }
 
