@@ -17,6 +17,7 @@
  * under the License.
  */
 
+#include <map>
 #include <string>
 #include <set>
 #include <fstream>
@@ -486,6 +487,24 @@ void t_py_generator::init_generator() {
 
   // Make output file
   string f_types_name = package_dir_ + "/" + "ttypes.py";
+
+  // THRIFT-5228: ttypes.py and constants.py are named per namespace, so with -r a program
+  // overwrites the definitions of an included one that has the same namespace. An included
+  // program without definitions, such as one with only services, loses nothing.
+  static std::map<string, string> definition_owners;
+  auto owner = definition_owners.find(f_types_name);
+  if (owner != definition_owners.end() && owner->second != program_->get_path()) {
+    failure(
+        "%s and %s declare the same Python namespace '%s', so the second would overwrite the "
+        "definitions of the first: give each file its own 'namespace py'",
+        owner->second.c_str(),
+        program_->get_path().c_str(),
+        module_.c_str());
+  }
+  if (!program_->get_objects().empty() || !program_->get_enums().empty()
+      || !program_->get_consts().empty()) {
+    definition_owners[f_types_name] = program_->get_path();
+  }
   f_types_.open(f_types_name.c_str());
 
   string f_consts_name = package_dir_ + "/" + "constants.py";
