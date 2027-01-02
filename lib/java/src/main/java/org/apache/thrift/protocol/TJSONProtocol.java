@@ -394,13 +394,15 @@ public class TJSONProtocol extends TProtocol {
     }
   }
 
-  // Convert a byte containing a hex char ('0'-'9' or 'a'-'f') into its
+  // Convert a byte containing a hex char ('0'-'9', 'a'-'f' or 'A'-'F') into its
   // corresponding hex value
   private static byte hexVal(byte ch) throws TException {
     if ((ch >= '0') && (ch <= '9')) {
       return (byte) ((char) ch - '0');
     } else if ((ch >= 'a') && (ch <= 'f')) {
       return (byte) ((char) ch - 'a' + 10);
+    } else if ((ch >= 'A') && (ch <= 'F')) {
+      return (byte) ((char) ch - 'A' + 10);
     } else {
       throw new TProtocolException(TProtocolException.INVALID_DATA, "Expected hex character");
     }
