@@ -21,6 +21,8 @@
 #include <cstdlib>
 #include <limits>
 #include <sstream>
+#include <set>
+#include <stdexcept>
 #include <string>
 
 #include <thrift/config.h>
@@ -189,7 +191,11 @@ void THttpClient::flush() {
   h << "POST " << path_ << " HTTP/1.1" << CRLF << "Host: " << host_ << CRLF
     << "Content-Type: application/x-thrift" << CRLF << "Content-Length: " << len << CRLF
     << "Accept: application/x-thrift" << CRLF << "User-Agent: Thrift/" << PACKAGE_VERSION
-    << " (C++/THttpClient)" << CRLF << CRLF;
+    << " (C++/THttpClient)" << CRLF;
+  for (const auto& kv : customHeaders_) {
+    h << kv.first << ": " << kv.second << CRLF;
+  }
+  h << CRLF;
   string header = h.str();
 
   if (header.size() > (std::numeric_limits<uint32_t>::max)())
@@ -254,6 +260,53 @@ void THttpClient::discardResponseBody(uint32_t size) {
 
 void THttpClient::setPath(std::string path) {
   path_ = path;
+}
+
+namespace {
+// ASCII-only so the result does not depend on the C locale.
+string validateCustomHeader(string name, const string& value) {
+  if (name.empty()) {
+    throw std::invalid_argument("HTTP header name must not be empty");
+  }
+  for (char c : name) {
+    // RFC 9110 token: visible ASCII except delimiters; CR, LF, space and ':' are all excluded.
+    if (c <= ' ' || c >= 0x7f || string("\"(),/:;<=>?@[\\]{}").find(c) != string::npos) {
+      throw std::invalid_argument("invalid character in HTTP header name");
+    }
+  }
+  for (unsigned char c : value) {
+    if ((c < ' ' && c != '\t') || c == 0x7f) {
+      throw std::invalid_argument("invalid character in HTTP header value");
+    }
+  }
+  std::transform(name.begin(), name.end(), name.begin(), asciiLower);
+  if (name == "host" || name == "content-type" || name == "content-length" || name == "accept"
+      || name == "user-agent" || name == "transfer-encoding") {
+    throw std::invalid_argument("HTTP header reserved by THttpClient: " + name);
+  }
+  return name;
+}
+} // namespace
+
+void THttpClient::setCustomHeader(const std::string& name, const std::string& value) {
+  validateCustomHeader(name, value);
+  for (auto& kv : customHeaders_) {
+    if (iequals(kv.first, name)) {
+      kv.second = value;
+      return;
+    }
+  }
+  customHeaders_[name] = value;
+}
+
+void THttpClient::setCustomHeaders(const std::map<std::string, std::string>& headers) {
+  std::set<string> names;
+  for (const auto& kv : headers) {
+    if (!names.insert(validateCustomHeader(kv.first, kv.second)).second) {
+      throw std::invalid_argument("duplicate HTTP header: " + kv.first);
+    }
+  }
+  customHeaders_ = headers;
 }
 }
 }
