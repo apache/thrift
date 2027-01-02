@@ -621,6 +621,7 @@ jobs:
     strategy:
       matrix:
         dotnet-version: [10, 11]
+        isolated: [false, true]
       fail-fast: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -650,14 +651,8 @@ jobs:
         shell: pwsh
         run: |
           lib/netstd/Tests/codegen/run-NetStd-Codegen-Tests.ps1 `
-            -TargetVersions @("net${{ matrix.dotnet-version }}")
-
-      - name: Run netstd codegen tests with the isolated option
-        shell: pwsh
-        run: |
-          lib/netstd/Tests/codegen/run-NetStd-Codegen-Tests.ps1 `
             -TargetVersions @("net${{ matrix.dotnet-version }}") `
-            -Isolated
+            -Isolated:$${{ matrix.isolated }}
 
   lib-haxe-codegen:
     needs: [compiler]
