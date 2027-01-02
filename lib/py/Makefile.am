@@ -28,6 +28,7 @@ py3-test: py3-build
 	$(PYTHON3) test/test_nonblocking_server_frame_size.py
 	$(PYTHON3) test/test_nonblocking_server_read_buffer.py
 	$(PYTHON3) test/test_nonblocking_server_select_progress.py
+	$(PYTHON3) test/test_process_pool_server_respawn.py
 	$(PYTHON3) test/test_sslsocket.py
 	$(PYTHON3) test/test_ssl_server_handshake.py
 	$(PYTHON3) test/thrift_TBinaryProtocol.py
@@ -74,6 +75,7 @@ check-local: all py3-test
 	$(PYTHON) test/test_nonblocking_server_frame_size.py
 	$(PYTHON) test/test_nonblocking_server_read_buffer.py
 	$(PYTHON) test/test_nonblocking_server_select_progress.py
+	$(PYTHON) test/test_process_pool_server_respawn.py
 	$(PYTHON) test/test_sslsocket.py
 	$(PYTHON) test/test_ssl_server_handshake.py
 	$(PYTHON) test/test_socket.py
