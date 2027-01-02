@@ -195,3 +195,4 @@ Last updated: May 2, 2026
 | ruby      | 3.0.2p107     |               |       |
 | rust      | 1.99.0        |               |       |
 | smalltalk |               |               | Not in CI |
+| swift     | 6.0.3         | 6.4.4         |       |

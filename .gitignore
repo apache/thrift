@@ -338,6 +338,10 @@ SKILL.md
 /lib/rs/test_recursive/bin/
 /lib/rs/*.iml
 /lib/rs/**/*.iml
+/.build/
+/lib/swift/.build
+/lib/swift/FuzzTesting/.build
+/lib/swift/FuzzTesting/Sources/Fuzz/
 /lib/ts/test/build/
 /lib/ts/test/gen-*
 /libtool
@@ -403,6 +407,9 @@ SKILL.md
 /test/rs/target/
 /test/rs/*.iml
 /test/rs/**/*.iml
+/test/swift/CrossTests/.build
+/test/swift/CrossTests/bin/
+/test/swift/CrossTests/Sources/Common/gen-swift/
 /lib/cl/backport-update.zip
 /lib/cl/lib
 /tutorial/cl/quicklisp.lisp
@@ -421,6 +428,8 @@ SKILL.md
 /tutorial/d/async_client
 /tutorial/d/client
 /tutorial/d/server
+/tutorial/swift/.build
+/tutorial/swift/Sources/Common/
 /tutorial/dart/**/.packages
 /tutorial/dart/**/packages
 /tutorial/dart/**/.pub/
