@@ -459,4 +459,20 @@ BOOST_AUTO_TEST_CASE(HTTP_ClientMatchesHeadersIndependentOfCLocale) {
   BOOST_CHECK_MESSAGE(chunks, "Transfer-Encoding header not matched in " << turkish);
 }
 
+// An empty path used to produce "POST  HTTP/1.1", which servers reject.
+BOOST_AUTO_TEST_CASE(HTTP_ClientSendsRootWhenPathIsEmpty) {
+  for (const char* path : {"", "/service"}) {
+    std::shared_ptr<TMemoryBuffer> buffer = std::make_shared<TMemoryBuffer>();
+    THttpClient client(buffer, "localhost", path);
+    const uint8_t payload[] = {1, 2, 3};
+    client.write(payload, sizeof(payload));
+    client.flush();
+
+    const std::string request = buffer->getBufferAsString();
+    const std::string expected
+        = path[0] == '\0' ? "POST / HTTP/1.1\r\n" : "POST /service HTTP/1.1\r\n";
+    BOOST_CHECK_EQUAL(request.substr(0, expected.size()), expected);
+  }
+}
+
 BOOST_AUTO_TEST_SUITE_END()
