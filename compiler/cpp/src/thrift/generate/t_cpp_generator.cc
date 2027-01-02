@@ -156,7 +156,8 @@ public:
                                    bool read = true,
                                    bool write = true,
                                    bool swap = false,
-                                   bool is_user_struct = false);
+                                   bool is_user_struct = false,
+                                   const t_field* success = nullptr);
   void generate_struct_definition(std::ostream& out,
                                   std::ostream& force_cpp_out,
                                   t_struct* tstruct,
@@ -175,8 +176,14 @@ public:
   void generate_equality_operator(std::ostream& out, t_struct* tstruct);
   void generate_move_assignment_operator(std::ostream& out, t_struct* tstruct);
   void generate_assignment_helper(std::ostream& out, t_struct* tstruct, bool is_move);
-  void generate_struct_reader(std::ostream& out, t_struct* tstruct, bool pointers = false);
-  void generate_struct_writer(std::ostream& out, t_struct* tstruct, bool pointers = false);
+  void generate_struct_reader(std::ostream& out,
+                              t_struct* tstruct,
+                              const t_field* success = nullptr);
+  enum class WriterKind { Value, PointerArgs, PointerResult };
+  void generate_struct_writer(std::ostream& out,
+                              t_struct* tstruct,
+                              WriterKind kind = WriterKind::Value,
+                              const t_field* success = nullptr);
   void generate_struct_result_writer(std::ostream& out, t_struct* tstruct, bool pointers = false);
   void generate_struct_swap(std::ostream& out, t_struct* tstruct);
   void generate_struct_swap_decl(std::ostream& out, t_struct* tstruct);
@@ -1346,7 +1353,8 @@ void t_cpp_generator::generate_struct_declaration(ostream& out,
                                                   bool read,
                                                   bool write,
                                                   bool swap,
-                                                  bool is_user_struct) {
+                                                  bool is_user_struct,
+                                                  const t_field* success) {
   string extends = "";
   if (is_exception) {
     extends = " : public ::apache::thrift::TException";
@@ -1477,8 +1485,9 @@ void t_cpp_generator::generate_struct_declaration(ostream& out,
       generate_java_doc(out, *m_iter);
       indent(out) << declare_field(*m_iter,
                                    !pointers && gen_no_constructors_,
-                                   (pointers && !(*m_iter)->get_type()->is_xception()),
-                                   !read) << '\n';
+                                   pointers && (!read || *m_iter == success),
+                                   !read)
+                  << '\n';
     }
   }
 
@@ -1729,7 +1738,9 @@ void t_cpp_generator::generate_struct_forward_setter_impls(ostream& out, t_struc
  * @param out Stream to write to
  * @param tstruct The struct
  */
-void t_cpp_generator::generate_struct_reader(ostream& out, t_struct* tstruct, bool pointers) {
+void t_cpp_generator::generate_struct_reader(ostream& out,
+                                             t_struct* tstruct,
+                                             const t_field* success) {
   if (gen_templates_) {
     out << indent() << "template <class Protocol_>" << '\n' << indent() << "uint32_t "
         << tstruct->get_name() << "::read(Protocol_* iprot) {" << '\n';
@@ -1801,7 +1812,8 @@ void t_cpp_generator::generate_struct_reader(ostream& out, t_struct* tstruct, bo
             indent() << "  throw TProtocolException(TProtocolException::INVALID_DATA);" << '\n';
 #endif
 
-      if (pointers && !(*f_iter)->get_type()->is_xception()) {
+      // Only the success field of a pointer result refers to caller storage.
+      if (*f_iter == success) {
         generate_deserialize_field(out, *f_iter, "(*(this->", "))");
       } else {
         generate_deserialize_field(out, *f_iter, "this->");
@@ -1854,7 +1866,10 @@ void t_cpp_generator::generate_struct_reader(ostream& out, t_struct* tstruct, bo
  * @param out Stream to write to
  * @param tstruct The struct
  */
-void t_cpp_generator::generate_struct_writer(ostream& out, t_struct* tstruct, bool pointers) {
+void t_cpp_generator::generate_struct_writer(ostream& out,
+                                             t_struct* tstruct,
+                                             WriterKind kind,
+                                             const t_field* success) {
   string name = tstruct->get_name();
   const vector<t_field*>& fields = tstruct->get_sorted_members();
   vector<t_field*>::const_iterator f_iter;
@@ -1874,8 +1889,14 @@ void t_cpp_generator::generate_struct_writer(ostream& out, t_struct* tstruct, bo
   indent(out) << "xfer += oprot->writeStructBegin(\"" << name << "\");" << '\n';
 
   for (f_iter = fields.begin(); f_iter != fields.end(); ++f_iter) {
-    bool check_if_set = (*f_iter)->get_req() == t_field::T_OPTIONAL
-                        || (*f_iter)->get_type()->is_xception();
+    // Pointer arguments always refer to the caller's values. A pointer result
+    // owns its declared exceptions and borrows only the success value.
+    const bool declared_exception = kind == WriterKind::PointerResult && *f_iter != success;
+    const bool check_if_set = kind == WriterKind::Value
+                                  ? ((*f_iter)->get_req() == t_field::T_OPTIONAL
+                                     || ((*f_iter)->get_req() != t_field::T_REQUIRED
+                                         && (*f_iter)->get_type()->is_xception()))
+                                  : declared_exception;
     if (check_if_set) {
       out << '\n' << indent() << "if (this->__isset." << (*f_iter)->get_name() << ") {" << '\n';
       indent_up();
@@ -1888,7 +1909,7 @@ void t_cpp_generator::generate_struct_writer(ostream& out, t_struct* tstruct, bo
         << "\"" << (*f_iter)->get_name() << "\", " << type_to_enum((*f_iter)->get_type()) << ", "
         << (*f_iter)->get_key() << ");" << '\n';
     // Write field contents
-    if (pointers && !(*f_iter)->get_type()->is_xception()) {
+    if (kind != WriterKind::Value && !declared_exception) {
       generate_serialize_field(out, *f_iter, "(*(this->", "))");
     } else {
       generate_serialize_field(out, *f_iter, "this->");
@@ -2397,7 +2418,7 @@ void t_cpp_generator::generate_service_helpers(t_service* tservice) {
     ts->set_name(tservice->get_name() + "_" + (*f_iter)->get_name() + "_pargs");
     generate_struct_declaration(f_header_, ts, false, true, false, true);
     generate_struct_definition(out, f_service_, ts, false, false, true);
-    generate_struct_writer(out, ts, true);
+    generate_struct_writer(out, ts, WriterKind::PointerArgs);
     ts->set_name(name_orig);
 
     generate_function_helpers(tservice, *f_iter);
@@ -3844,11 +3865,14 @@ void t_cpp_generator::generate_function_helpers(t_service* tservice, t_function*
   generate_struct_result_writer(out, &result);
 
   result.set_name(tservice->get_name() + "_" + tfunction->get_name() + "_presult");
-  generate_struct_declaration(f_header_, &result, false, true, true, gen_cob_style_);
+  // With -allow-neg-keys a void method can declare an exception with id zero.
+  // Identify the synthetic return field by identity, not its wire id.
+  generate_struct_declaration(
+      f_header_, &result, false, true, true, gen_cob_style_, false, false, &success);
   generate_struct_definition(out, f_service_, &result, false, false, true);
-  generate_struct_reader(out, &result, true);
+  generate_struct_reader(out, &result, &success);
   if (gen_cob_style_) {
-    generate_struct_writer(out, &result, true);
+    generate_struct_writer(out, &result, WriterKind::PointerResult, &success);
   }
 }
 
