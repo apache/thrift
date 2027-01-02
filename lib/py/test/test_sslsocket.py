@@ -513,8 +513,7 @@ class TSSLServerSocketClientCertTest(unittest.TestCase):
     def _serve(self, host='127.0.0.1', **server_kwargs):
         from thrift.transport.TSSLSocket import TSSLServerSocket
         # The server protocol is named explicitly, as test/py/TestServer.py
-        # does: the class default is the client protocol, whose context
-        # insists on a server_hostname that a listener cannot supply.
+        # does. TSSLServerSocketDefaultProtocolTest covers the default.
         server = TSSLServerSocket(host=host, port=0,
                                   cert_reqs=ssl.CERT_REQUIRED,
                                   certfile=SERVER_CERT, keyfile=SERVER_KEY,
@@ -614,6 +613,79 @@ class TSSLServerSocketClientCertTest(unittest.TestCase):
         cert, peer_address = seen[0]
         self.assertIn('subject', cert)
         self.assertEqual(peer_address, '127.0.0.1')
+
+
+class TSSLServerSocketDefaultProtocolTest(unittest.TestCase):
+    """TSSLServerSocket works without ssl_version or ssl_context (THRIFT-6623).
+
+    These tests are kept out of TSSLSocketTest, which is skipped as a whole.
+    """
+
+    def _serve(self, **server_kwargs):
+        from thrift.transport.TSSLSocket import TSSLServerSocket
+        server = TSSLServerSocket(host='127.0.0.1', port=0,
+                                  certfile=SERVER_CERT, keyfile=SERVER_KEY,
+                                  **server_kwargs)
+        acc = ServerAcceptor(server, expect_failure=True)
+        acc.start()
+        acc.await_listening()
+        self.addCleanup(acc.close)
+        return acc
+
+    def _exchange(self, port, **client_kwargs):
+        from thrift.transport.TSSLSocket import TSSLSocket
+        client = TSSLSocket('127.0.0.1', port, cert_reqs=ssl.CERT_REQUIRED,
+                            ca_certs=SERVER_CERT, server_hostname='localhost',
+                            **client_kwargs)
+        client.setTimeout(2000)
+        try:
+            client.open()
+            client.write(b"hello")
+            return client.read(5)
+        finally:
+            client.close()
+
+    def test_certfile_only(self):
+        acc = self._serve()
+        self.assertEqual(self._exchange(acc.port), b"there")
+
+    def test_ca_certs_without_cert_reqs(self):
+        acc = self._serve(ca_certs=CLIENT_CERT)
+        self.assertEqual(self._exchange(acc.port), b"there")
+
+    def test_cert_required_accepts_a_trusted_client(self):
+        acc = self._serve(cert_reqs=ssl.CERT_REQUIRED, ca_certs=CLIENT_CERT)
+        self.assertEqual(
+            self._exchange(acc.port, certfile=CLIENT_CERT, keyfile=CLIENT_KEY),
+            b"there")
+
+    def test_cert_required_refuses_a_client_without_certificate(self):
+        acc = self._serve(cert_reqs=ssl.CERT_REQUIRED, ca_certs=CLIENT_CERT)
+        logging.disable(logging.CRITICAL)
+        self.addCleanup(logging.disable, logging.NOTSET)
+        try:
+            reply = self._exchange(acc.port)
+        except Exception:
+            reply = None
+        self.assertNotEqual(reply, b"there")
+        self.assertIsNone(acc.client)
+
+    def test_cert_required_needs_ca_certs(self):
+        from thrift.transport.TSSLSocket import TSSLServerSocket
+        for kwargs in ({}, {'ssl_version': ssl.PROTOCOL_TLS_SERVER}):
+            with self.assertRaisesRegex(ValueError, 'ca_certs is needed'):
+                TSSLServerSocket(host='127.0.0.1', port=0,
+                                 certfile=SERVER_CERT, keyfile=SERVER_KEY,
+                                 cert_reqs=ssl.CERT_REQUIRED, **kwargs)
+
+    def test_client_default_still_verifies(self):
+        from thrift.transport.TSSLSocket import TSSLSocket
+        client = TSSLSocket('localhost', 0, ca_certs=SERVER_CERT)
+        self.assertEqual(client.ssl_version, ssl.PROTOCOL_TLS_CLIENT)
+        self.assertEqual(client.ssl_context.verify_mode, ssl.CERT_REQUIRED)
+        self.assertTrue(client.ssl_context.check_hostname)
+        with self.assertRaisesRegex(ValueError, 'ca_certs is needed'):
+            TSSLSocket('localhost', 0)
 
 
 # Add a dummy test because starting from python 3.12, if all tests in a test
