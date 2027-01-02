@@ -22,6 +22,11 @@ from ThriftTest.ThriftTest import Client
 from ThriftTest.ttypes import Xtruct
 from uuid import UUID
 
+from KeywordFields.ttypes import ImmutableKeywordFields, KeywordFields
+from thrift.protocol import TBinaryProtocol, TCompactProtocol
+from thrift.TSerialization import deserialize, serialize
+from thrift.transport import TTransport
+
 import unittest
 
 # only run this test if the string 'options string: py:type_hints' esxists in the file
@@ -70,3 +75,59 @@ class TypeAnnotationsTest(unittest.TestCase):
 
     def test_uuid(self):
         self.assertEqual(Client.testUuid.__annotations__, {'return': UUID, 'thing': UUID})
+
+
+class KeywordFieldsTest(unittest.TestCase):
+    """A field named like a Python keyword is stored under its escaped name (THRIFT-6517)."""
+
+    def test_construct_and_set(self):
+        k = KeywordFields(lambda_='x', from_=2, plain=3)
+        self.assertEqual('x', k.lambda_)
+        self.assertEqual(2, k.from_)
+        k.lambda_ = 'y'
+        self.assertEqual('y', k.lambda_)
+
+    def test_round_trip_and_equality(self):
+        original = KeywordFields(lambda_='x', from_=2, plain=3)
+        for factory in (TBinaryProtocol.TBinaryProtocolFactory(),
+                        TCompactProtocol.TCompactProtocolFactory(),
+                        TBinaryProtocol.TBinaryProtocolAcceleratedFactory(),
+                        TCompactProtocol.TCompactProtocolAcceleratedFactory()):
+            decoded = deserialize(KeywordFields(), serialize(original, factory), factory)
+            self.assertEqual('x', decoded.lambda_)
+            self.assertEqual(original, decoded)
+            self.assertFalse(original != decoded)
+            decoded.lambda_ = 'other'
+            self.assertNotEqual(original, decoded)
+
+
+class ImmutableKeywordFieldsTest(unittest.TestCase):
+    """An immutable struct stores a keyword-named field under its escaped name (THRIFT-6520)."""
+
+    FACTORIES = (TBinaryProtocol.TBinaryProtocolFactory(),
+                 TCompactProtocol.TCompactProtocolFactory(),
+                 TBinaryProtocol.TBinaryProtocolAcceleratedFactory(),
+                 TCompactProtocol.TCompactProtocolAcceleratedFactory())
+
+    def test_construct_and_modify(self):
+        k = ImmutableKeywordFields(lambda_='x', from_=2, plain=3)
+        self.assertEqual('x', k.lambda_)
+        self.assertEqual(2, k.from_)
+        with self.assertRaises(TypeError):
+            k.lambda_ = 'y'
+        with self.assertRaises(TypeError):
+            del k.lambda_
+        self.assertEqual(k, ImmutableKeywordFields(lambda_='x', from_=2, plain=3))
+        self.assertEqual(hash(k), hash(ImmutableKeywordFields(lambda_='x', from_=2, plain=3)))
+        self.assertIn('lambda_', repr(k))
+
+    def test_round_trip(self):
+        original = ImmutableKeywordFields(lambda_='x', from_=2, plain=3)
+        for factory in self.FACTORIES:
+            wbuf = TTransport.TMemoryBuffer()
+            original.write(factory.getProtocol(wbuf))
+            rbuf = TTransport.TMemoryBuffer(wbuf.getvalue())
+            decoded = ImmutableKeywordFields.read(factory.getProtocol(rbuf))
+            self.assertEqual('x', decoded.lambda_)
+            self.assertEqual(original, decoded)
+            self.assertEqual(wbuf.getvalue(), serialize(decoded, factory))

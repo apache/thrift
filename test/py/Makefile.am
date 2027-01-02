@@ -25,38 +25,47 @@ thrift_gen =                                    \
         gen-py/DebugProtoTest/__init__.py \
         gen-py/DoubleConstantsTest/__init__.py \
         gen-py/Recursive/__init__.py \
+        gen-py/KeywordFields/__init__.py \
         gen-py-default/ThriftTest/__init__.py           \
         gen-py-default/DebugProtoTest/__init__.py \
         gen-py-default/DoubleConstantsTest/__init__.py \
         gen-py-default/Recursive/__init__.py \
+        gen-py-default/KeywordFields/__init__.py \
         gen-py-slots/ThriftTest/__init__.py           \
         gen-py-slots/DebugProtoTest/__init__.py \
         gen-py-slots/DoubleConstantsTest/__init__.py \
         gen-py-slots/Recursive/__init__.py \
+        gen-py-slots/KeywordFields/__init__.py \
         gen-py-oldstyle/ThriftTest/__init__.py \
         gen-py-oldstyle/DebugProtoTest/__init__.py \
         gen-py-oldstyle/DoubleConstantsTest/__init__.py \
         gen-py-oldstyle/Recursive/__init__.py \
+        gen-py-oldstyle/KeywordFields/__init__.py \
         gen-py-no_utf8strings/ThriftTest/__init__.py \
         gen-py-no_utf8strings/DebugProtoTest/__init__.py \
         gen-py-no_utf8strings/DoubleConstantsTest/__init__.py \
         gen-py-no_utf8strings/Recursive/__init__.py \
+        gen-py-no_utf8strings/KeywordFields/__init__.py \
         gen-py-dynamic/ThriftTest/__init__.py           \
         gen-py-dynamic/DebugProtoTest/__init__.py \
         gen-py-dynamic/DoubleConstantsTest/__init__.py \
         gen-py-dynamic/Recursive/__init__.py \
+        gen-py-dynamic/KeywordFields/__init__.py \
         gen-py-dynamicslots/ThriftTest/__init__.py           \
         gen-py-dynamicslots/DebugProtoTest/__init__.py \
         gen-py-dynamicslots/DoubleConstantsTest/__init__.py \
         gen-py-dynamicslots/Recursive/__init__.py \
+        gen-py-dynamicslots/KeywordFields/__init__.py \
         gen-py-enum/ThriftTest/__init__.py \
         gen-py-enum/DebugProtoTest/__init__.py \
         gen-py-enum/DoubleConstantsTest/__init__.py \
         gen-py-enum/Recursive/__init__.py \
+        gen-py-enum/KeywordFields/__init__.py \
         gen-py-type_hints/ThriftTest/__init__.py \
         gen-py-type_hints/DebugProtoTest/__init__.py \
         gen-py-type_hints/DoubleConstantsTest/__init__.py \
-        gen-py-type_hints/Recursive/__init__.py
+        gen-py-type_hints/Recursive/__init__.py \
+        gen-py-type_hints/KeywordFields/__init__.py
 
 distdir:
 	$(MAKE) $(AM_MAKEFLAGS) distdir-am

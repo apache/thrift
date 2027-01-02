@@ -158,6 +158,7 @@ EXTRA_DIST = \
 	Int64Test.thrift \
 	JsDeepConstructorTest.thrift \
 	JsRecursionDepthTest.thrift \
+	KeywordFields.thrift \
 	keys/keygen/.gitignore \
 	known_failures_Linux.json \
 	ManyOptionals.thrift \
