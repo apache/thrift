@@ -148,6 +148,7 @@ UnitTests_SOURCES = \
 	ToStringTest.cpp \
 	TypedefTest.cpp \
 	TOutputTest.cpp \
+	VersionTest.cpp \
 	TServerSocketTest.cpp \
 	TSocketPeerHostTest.cpp \
 	TServerTransportTest.cpp \
