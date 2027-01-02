@@ -51,6 +51,16 @@ a custom SIGCHLD handler within a thrift handler implementation
 as the ForkingServer resets the forked child process to use
 default signal handling.
 
+## Limiting container sizes
+
+`Thrift::BinaryProtocol` can refuse a list, set or map that declares more elements than
+a maximum container size. The error is a `Thrift::TProtocolException` of type
+`SIZE_LIMIT`. There is no maximum by default. It is the optional third argument of
+`Thrift::BinaryProtocol->new` and the second of `Thrift::BinaryProtocolFactory->new`;
+pass `undef` as the maximum string size to keep that one's default:
+
+`my $protocol = Thrift::BinaryProtocol->new($transport, undef, 1000000);`
+
 # Dependencies
 
 The following modules are not provided by Perl 5.10.0 but are required
