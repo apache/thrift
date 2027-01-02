@@ -70,6 +70,19 @@ abstract class TProtocol
         }
     }
 
+    /**
+     * @throws TProtocolException if $size is over $maxContainerSize (0 or less means no limit)
+     */
+    protected function checkContainerSize(int $size, int $maxContainerSize): void
+    {
+        if ($maxContainerSize > 0 && $size > $maxContainerSize) {
+            throw new TProtocolException(
+                "Container size ($size) larger than the maximum ($maxContainerSize)",
+                TProtocolException::SIZE_LIMIT
+            );
+        }
+    }
+
     public function incrementRecursionDepth(): void
     {
         ++$this->recursionDepth;

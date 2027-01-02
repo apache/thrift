@@ -35,11 +35,12 @@ class TJSONProtocolFactory implements TProtocolFactory
 {
     public function __construct(
         private int $maxStringSize = TJSONProtocol::DEFAULT_MAX_STRING_SIZE,
+        private int $maxContainerSize = 0,
     ) {
     }
 
     public function getProtocol(TTransport $trans): TJSONProtocol
     {
-        return new TJSONProtocol($trans, $this->maxStringSize);
+        return new TJSONProtocol($trans, $this->maxStringSize, $this->maxContainerSize);
     }
 }

@@ -38,11 +38,16 @@ class TBinaryProtocol extends TProtocol
     public const VERSION_MASK = 0xffff0000;
     public const VERSION_1 = 0x80010000;
 
+    /**
+     * @param int $maxContainerSize the largest number of elements a list, set or map
+     *                              may declare; 0 or less means no limit
+     */
     public function __construct(
         TTransport $trans,
         protected bool $strictRead = false,
         protected bool $strictWrite = true,
         protected int $maxStringSize = self::DEFAULT_MAX_STRING_SIZE,
+        protected int $maxContainerSize = 0,
     ) {
         parent::__construct($trans);
     }
@@ -305,6 +310,7 @@ class TBinaryProtocol extends TProtocol
         if ($size < 0) {
             throw new TProtocolException('Negative size', TProtocolException::NEGATIVE_SIZE);
         }
+        $this->checkContainerSize($size, $this->maxContainerSize);
         return $result;
     }
 
@@ -321,6 +327,7 @@ class TBinaryProtocol extends TProtocol
         if ($size < 0) {
             throw new TProtocolException('Negative size', TProtocolException::NEGATIVE_SIZE);
         }
+        $this->checkContainerSize($size, $this->maxContainerSize);
         return $result;
     }
 
@@ -337,6 +344,7 @@ class TBinaryProtocol extends TProtocol
         if ($size < 0) {
             throw new TProtocolException('Negative size', TProtocolException::NEGATIVE_SIZE);
         }
+        $this->checkContainerSize($size, $this->maxContainerSize);
         return $result;
     }
 

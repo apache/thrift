@@ -171,9 +171,14 @@ class TCompactProtocol extends TProtocol
         throw new TProtocolException('Variable-length int over 10 bytes.', TProtocolException::INVALID_DATA);
     }
 
+    /**
+     * @param int $maxContainerSize the largest number of elements a list, set or map
+     *                              may declare; 0 or less means no limit
+     */
     public function __construct(
         TTransport $trans,
         protected int $maxStringSize = self::DEFAULT_MAX_STRING_SIZE,
+        protected int $maxContainerSize = 0,
     ) {
         parent::__construct($trans);
     }
@@ -523,6 +528,7 @@ class TCompactProtocol extends TProtocol
         if ($size < 0) {
             throw new TProtocolException('Negative size', TProtocolException::NEGATIVE_SIZE);
         }
+        $this->checkContainerSize($size, $this->maxContainerSize);
         $this->containers[] = $this->state;
         $this->state = TCompactProtocol::STATE_CONTAINER_READ;
 
@@ -535,6 +541,7 @@ class TCompactProtocol extends TProtocol
         if ($size < 0) {
             throw new TProtocolException('Negative size', TProtocolException::NEGATIVE_SIZE);
         }
+        $this->checkContainerSize($size, $this->maxContainerSize);
         $types = 0;
         if ($size > 0) {
             $result += $this->readUByte($types);

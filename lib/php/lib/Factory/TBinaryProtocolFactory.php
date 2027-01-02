@@ -37,11 +37,18 @@ class TBinaryProtocolFactory implements TProtocolFactory
         private bool $strictRead = false,
         private bool $strictWrite = false,
         private int $maxStringSize = TBinaryProtocol::DEFAULT_MAX_STRING_SIZE,
+        private int $maxContainerSize = 0,
     ) {
     }
 
     public function getProtocol(TTransport $trans): TBinaryProtocol
     {
-        return new TBinaryProtocol($trans, $this->strictRead, $this->strictWrite, $this->maxStringSize);
+        return new TBinaryProtocol(
+            $trans,
+            $this->strictRead,
+            $this->strictWrite,
+            $this->maxStringSize,
+            $this->maxContainerSize
+        );
     }
 }

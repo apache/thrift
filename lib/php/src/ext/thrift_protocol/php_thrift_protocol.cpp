@@ -334,7 +334,12 @@ protected:
 class PHPInputTransport : public PHPTransport {
 public:
   PHPInputTransport(zval* _p, size_t _buffer_size = 8192) : PHPTransport(_p, _buffer_size) {
-    max_string_size = read_max_string_size(_p);
+    max_string_size = read_limit(_p, ZEND_STRL("maxStringSize"));
+    // Older protocols may throw from __get() for an unknown property.
+    const auto* obj = Z_OBJ_P(_p);
+    const bool has_limit = zend_hash_str_exists(&obj->ce->properties_info, ZEND_STRL("maxContainerSize"))
+        || (obj->properties && zend_hash_str_exists(obj->properties, ZEND_STRL("maxContainerSize")));
+    max_container_size = has_limit ? read_limit(_p, ZEND_STRL("maxContainerSize")) : 0;
   }
 
   // The longest string or binary field the protocol reads, as
@@ -342,6 +347,12 @@ public:
   // so does a protocol object that has no such property.
   zend_long maxStringSize() const {
     return max_string_size;
+  }
+
+  // The most elements a list, set or map may declare, as the protocol's
+  // $maxContainerSize holds it, with the same meaning of 0 and of no property.
+  zend_long maxContainerSize() const {
+    return max_container_size;
   }
 
   ~PHPInputTransport() {
@@ -423,9 +434,9 @@ public:
   }
 
 protected:
-  static zend_long read_max_string_size(zval* _p) {
+  static zend_long read_limit(zval* _p, const char* name, size_t name_len) {
     zval rv;
-    zval* max = zend_read_property(Z_OBJCE_P(_p), Z4_OBJ_P(_p), ZEND_STRL("maxStringSize"), true, &rv);
+    zval* max = zend_read_property(Z_OBJCE_P(_p), Z4_OBJ_P(_p), name, name_len, true, &rv);
 
     if (EG(exception)) {
       zend_object *ex = EG(exception);
@@ -436,9 +447,13 @@ protected:
     if (max == nullptr) {
       return 0;
     }
+    const bool temporary = max == &rv;
     ZVAL_DEREF(max);
-
-    return Z_TYPE_P(max) == IS_LONG ? Z_LVAL_P(max) : 0;
+    const zend_long limit = Z_TYPE_P(max) == IS_LONG ? Z_LVAL_P(max) : 0;
+    if (temporary) {
+      zval_ptr_dtor(&rv);
+    }
+    return limit;
   }
 
   void refill() {
@@ -473,6 +488,7 @@ protected:
   }
 
   zend_long max_string_size;
+  zend_long max_container_size;
 };
 
 static
@@ -539,6 +555,20 @@ void check_string_size(const PHPInputTransport& transport, int64_t len) {
     char errbuf[128];
     snprintf(errbuf, sizeof(errbuf), "String size (%lld) larger than the maximum (%lld)",
              (long long)len, (long long)max);
+    throw_tprotocolexception(errbuf, SIZE_LIMIT);
+  }
+}
+
+// A list, set or map carries its element count on the wire. Hold it to the
+// protocol's maximum container size before any element is read, as
+// TProtocol::checkContainerSize() does on the PHP side.
+static
+void check_container_size(const PHPInputTransport& transport, uint32_t size) {
+  const zend_long max = transport.maxContainerSize();
+  if (max > 0 && (int64_t)size > (int64_t)max) {
+    char errbuf[128];
+    snprintf(errbuf, sizeof(errbuf), "Container size (%lld) larger than the maximum (%lld)",
+             (long long)size, (long long)max);
     throw_tprotocolexception(errbuf, SIZE_LIMIT);
   }
 }
@@ -611,6 +641,7 @@ void skip_element(long thrift_typeID, PHPInputTransport& transport, int depth) {
       validate_container_element_type(keytype);
       validate_container_element_type(valtype);
       uint32_t size = transport.readU32();
+      check_container_size(transport, size);
       for (uint32_t i = 0; i < size; ++i) {
         skip_element(keytype, transport, depth + 1);
         skip_element(valtype, transport, depth + 1);
@@ -621,6 +652,7 @@ void skip_element(long thrift_typeID, PHPInputTransport& transport, int depth) {
       int8_t valtype = transport.readI8();
       validate_container_element_type(valtype);
       uint32_t size = transport.readU32();
+      check_container_size(transport, size);
       for (uint32_t i = 0; i < size; ++i) {
         skip_element(valtype, transport, depth + 1);
       }
@@ -765,6 +797,7 @@ void binary_deserialize(int8_t thrift_typeID, PHPInputTransport& transport, zval
       validate_container_element_type(types[0]);
       validate_container_element_type(types[1]);
       uint32_t size = transport.readU32();
+      check_container_size(transport, size);
       array_init(return_value);
 
       zval *val_ptr;
@@ -824,6 +857,7 @@ void binary_deserialize(int8_t thrift_typeID, PHPInputTransport& transport, zval
       int8_t type = transport.readI8();
       validate_container_element_type(type);
       uint32_t size = transport.readU32();
+      check_container_size(transport, size);
       zval *val_ptr = zend_hash_str_find(fieldspec, "elem", sizeof("elem")-1);
       if (val_ptr == nullptr) {
         throw_tprotocolexception("no elem type in spec", INVALID_DATA);
@@ -853,6 +887,7 @@ void binary_deserialize(int8_t thrift_typeID, PHPInputTransport& transport, zval
       validate_container_element_type(type);
       transport.readBytes(&size, 4);
       size = ntohl(size);
+      check_container_size(transport, size);
       zval *val_ptr = zend_hash_str_find(fieldspec, "elem", sizeof("elem")-1);
       if (val_ptr == nullptr) {
         throw_tprotocolexception("no elem type in spec", INVALID_DATA);

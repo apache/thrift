@@ -52,6 +52,16 @@ The tutorial server, `tutorial/php/PhpServer.php`, passes the processor a handle
 that implements the generated `CalculatorIf` interface. The other options are
 listed by `thrift --help` under `php`.
 
+## Limiting container sizes
+
+`TBinaryProtocol`, `TBinaryProtocolAccelerated`, `TCompactProtocol` and `TJSONProtocol` can refuse a list, set or map that declares more elements than a maximum container size. The error is a `TProtocolException` of type `SIZE_LIMIT`. There is no maximum by default. It is the last constructor argument of the four protocols and of their factories:
+
+    $protocol = new TBinaryProtocol($transport, maxContainerSize: 1000000);
+
+For accelerated reads, rebuild and install `thrift_protocol.so` from the matching sources and reload the PHP workers. Updating the PHP library with Composer alone leaves the old extension in place. The extension version string does not distinguish these builds.
+
+Code generated with `--gen php:inlined` reads directly from the transport, so the protocol's container limit does not apply.
+
 # Dependencies
 
 PHP_INT_SIZE
