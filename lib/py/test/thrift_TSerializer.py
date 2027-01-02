@@ -32,7 +32,7 @@ from thrift.protocol.TBinaryProtocol import TBinaryProtocolAcceleratedFactory
 from thrift.protocol.TCompactProtocol import TCompactProtocolFactory
 from thrift.protocol.TCompactProtocol import TCompactProtocolAcceleratedFactory
 from thrift.TSerialization import serialize, deserialize
-from TestServer.ttypes import Message
+from TestServer.ttypes import Message, ImmutableMessage
 
 
 class TestSerializer(unittest.TestCase):
@@ -53,6 +53,15 @@ class TestSerializer(unittest.TestCase):
         )
 
         self.assertRaises(EOFError, deserialize, Message(), b'', factory)
+
+        # python.immutable structs return a new instance from read().
+        immutable = deserialize(ImmutableMessage(), serialized, factory)
+        self.assertEqual(
+            ImmutableMessage("hello thrift", 42), immutable
+        )
+        self.assertRaises(
+            EOFError, deserialize, ImmutableMessage(), b'', factory
+        )
 
     def test_TBinaryProtocol(self):
         factory = TBinaryProtocolFactory()

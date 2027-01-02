@@ -22,6 +22,11 @@ struct Message {
    2: optional i64 num,
 }
 
+struct ImmutableMessage {
+   1: optional string body,
+   2: optional i64 num,
+} (python.immutable = "")
+
 service TestServer{
 	string add_and_get_msg(1:string msg)
 }
