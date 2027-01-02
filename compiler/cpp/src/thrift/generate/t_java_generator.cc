@@ -5765,10 +5765,13 @@ void t_java_generator::generate_java_struct_standard_scheme(ostream& out,
               << "StandardSchemeFactory implements org.apache.thrift.scheme.SchemeFactory {"
               << '\n';
   indent_up();
+  indent(out) << "private static final " << tstruct->get_name() << "StandardScheme SCHEME = new "
+              << tstruct->get_name() << "StandardScheme();" << '\n'
+              << '\n';
   indent(out) << java_override_annotation() << '\n';
   indent(out) << "public " << tstruct->get_name() << "StandardScheme getScheme() {" << '\n';
   indent_up();
-  indent(out) << "return new " << tstruct->get_name() << "StandardScheme();" << '\n';
+  indent(out) << "return SCHEME;" << '\n';
   indent_down();
   indent(out) << "}" << '\n';
   indent_down();
@@ -5909,10 +5912,13 @@ void t_java_generator::generate_java_struct_tuple_scheme(ostream& out, t_struct*
   indent(out) << "private static class " << tstruct->get_name()
               << "TupleSchemeFactory implements org.apache.thrift.scheme.SchemeFactory {" << '\n';
   indent_up();
+  indent(out) << "private static final " << tstruct->get_name() << "TupleScheme SCHEME = new "
+              << tstruct->get_name() << "TupleScheme();" << '\n'
+              << '\n';
   indent(out) << java_override_annotation() << '\n';
   indent(out) << "public " << tstruct->get_name() << "TupleScheme getScheme() {" << '\n';
   indent_up();
-  indent(out) << "return new " << tstruct->get_name() << "TupleScheme();" << '\n';
+  indent(out) << "return SCHEME;" << '\n';
   indent_down();
   indent(out) << "}" << '\n';
   indent_down();
