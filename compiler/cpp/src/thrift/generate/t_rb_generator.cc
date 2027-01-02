@@ -1305,14 +1305,16 @@ void t_rb_generator::generate_service_client(t_service* tservice) {
       }
       f_service_ << "receive_message(" << resultname << ")" << '\n';
 
-      // Careful, only return _result if not a void function
-      if (!(*f_iter)->get_returntype()->is_void()) {
-        f_service_.indent() << "return result.success unless result.success.nil?" << '\n';
-      }
-
       for (x_iter = xceptions.begin(); x_iter != xceptions.end(); ++x_iter) {
         f_service_.indent() << "raise result." << (*x_iter)->get_name() << " unless result."
                             << (*x_iter)->get_name() << ".nil?" << '\n';
+      }
+
+      // Declared exceptions win over success: a server that sets both (for example one
+      // built before THRIFT-1474, where a primitive success defaults to 0) failed the call.
+      // Careful, only return _result if not a void function
+      if (!(*f_iter)->get_returntype()->is_void()) {
+        f_service_.indent() << "return result.success unless result.success.nil?" << '\n';
       }
 
       // Careful, only return _result if not a void function

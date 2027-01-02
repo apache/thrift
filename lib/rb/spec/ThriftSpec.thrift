@@ -141,6 +141,10 @@ service NonblockingService {
   void sleep(1:double seconds)
 }
 
+service ExceptionOrderService {
+  i32 get() throws (1: Xception err)
+}
+
 union My_union {
   1: bool im_true,
   2: byte a_bite,

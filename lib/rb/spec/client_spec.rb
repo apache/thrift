@@ -299,4 +299,32 @@ describe "Client" do
       expect(transport).not_to be_open
     end
   end
+
+  describe "generated client reply handling" do
+    # THRIFT-6502: a reply that carries both a success and a declared exception raises the
+    # exception; a primitive success defaults to 0 on servers built without THRIFT-1474.
+    def client_replying(result)
+      buffer = Thrift::MemoryBufferTransport.new
+      prot = Thrift::BinaryProtocol.new(buffer)
+      prot.write_message_begin("get", Thrift::MessageTypes::REPLY, 0)
+      result.write(prot)
+      prot.write_message_end
+      client = SpecNamespace::ExceptionOrderService::Client.new(prot, Thrift::BinaryProtocol.new(Thrift::MemoryBufferTransport.new))
+      client.send_get # queues sequence id 0, which the canned reply answers
+      client
+    end
+
+    it "raises the declared exception even when success is also set" do
+      result = SpecNamespace::ExceptionOrderService::Get_result.new(
+        success: 0, err: SpecNamespace::Xception.new(message: "boom", code: 7),
+      )
+      client = client_replying(result)
+      expect { client.recv_get }.to raise_error(SpecNamespace::Xception) { |e| expect(e.message).to eq("boom") }
+    end
+
+    it "returns the success value when no exception is set" do
+      result = SpecNamespace::ExceptionOrderService::Get_result.new(success: 42)
+      expect(client_replying(result).recv_get).to eq(42)
+    end
+  end
 end

@@ -3314,6 +3314,24 @@ void t_cpp_generator::generate_service_client(t_service* tservice, string style)
             << "iprot_->readMessageEnd();" << '\n' << indent() << _this
             << "iprot_->getTransport()->readEnd();" << '\n' << '\n';
 
+        // Declared exceptions win over success: a server that sets both (for example one
+        // built before THRIFT-1474, where a primitive success defaults to 0) failed the call.
+        t_struct* xs = (*f_iter)->get_xceptions();
+        const std::vector<t_field*>& xceptions = xs->get_members();
+        vector<t_field*>::const_iterator x_iter;
+        for (x_iter = xceptions.begin(); x_iter != xceptions.end(); ++x_iter) {
+          out << indent() << "if (result.__isset." << (*x_iter)->get_name() << ") {" << '\n';
+          if (style == "Cob" && !gen_no_client_completion_) {
+            out << indent() << "  completed = true;" << '\n' << indent() << "  completed__(true);"
+                << '\n';
+          }
+          if (style == "Concurrent") {
+            out << indent() << "  sentry.commit();" << '\n';
+          }
+          out << indent() << "  throw result." << (*x_iter)->get_name() << ";" << '\n' << indent()
+              << "}" << '\n';
+        }
+
         // Careful, only look for _result if not a void function
         if (!(*f_iter)->get_returntype()->is_void()) {
           if (is_complex_type((*f_iter)->get_returntype())) {
@@ -3342,22 +3360,6 @@ void t_cpp_generator::generate_service_client(t_service* tservice, string style)
             }
             out << indent() << "  return _return;" << '\n' << indent() << "}" << '\n';
           }
-        }
-
-        t_struct* xs = (*f_iter)->get_xceptions();
-        const std::vector<t_field*>& xceptions = xs->get_members();
-        vector<t_field*>::const_iterator x_iter;
-        for (x_iter = xceptions.begin(); x_iter != xceptions.end(); ++x_iter) {
-          out << indent() << "if (result.__isset." << (*x_iter)->get_name() << ") {" << '\n';
-          if (style == "Cob" && !gen_no_client_completion_) {
-            out << indent() << "  completed = true;" << '\n' << indent() << "  completed__(true);"
-                << '\n';
-          }
-          if (style == "Concurrent") {
-            out << indent() << "  sentry.commit();" << '\n';
-          }
-          out << indent() << "  throw result." << (*x_iter)->get_name() << ";" << '\n' << indent()
-              << "}" << '\n';
         }
 
         // We only get here if we are a void function

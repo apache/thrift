@@ -3379,19 +3379,21 @@ void t_java_generator::generate_service_client(t_service* tservice) {
       f_service_ << indent() << resultname << " result = new " << resultname << "();" << '\n'
                  << indent() << "receiveBase(result, \"" << funname << "\");" << '\n';
 
-      // Careful, only return _result if not a void function
-      if (!(*f_iter)->get_returntype()->is_void()) {
-        f_service_ << indent() << "if (result." << generate_isset_check("success") << ") {" << '\n'
-                   << indent() << "  return result.success;" << '\n'
-                   << indent() << "}" << '\n';
-      }
-
       t_struct* xs = (*f_iter)->get_xceptions();
       const std::vector<t_field*>& xceptions = xs->get_members();
       vector<t_field*>::const_iterator x_iter;
       for (x_iter = xceptions.begin(); x_iter != xceptions.end(); ++x_iter) {
         f_service_ << indent() << "if (result." << make_valid_java_identifier((*x_iter)->get_name()) << " != null) {" << '\n'
                    << indent() << "  throw result." << make_valid_java_identifier((*x_iter)->get_name()) << ";" << '\n'
+                   << indent() << "}" << '\n';
+      }
+
+      // Declared exceptions win over success: a server that sets both (for example one
+      // built before THRIFT-1474, where a primitive success defaults to 0) failed the call.
+      // Careful, only return _result if not a void function
+      if (!(*f_iter)->get_returntype()->is_void()) {
+        f_service_ << indent() << "if (result." << generate_isset_check("success") << ") {" << '\n'
+                   << indent() << "  return result.success;" << '\n'
                    << indent() << "}" << '\n';
       }
 
