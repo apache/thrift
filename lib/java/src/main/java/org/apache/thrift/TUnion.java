@@ -58,7 +58,9 @@ public abstract class TUnion<T extends TUnion<T, F>, F extends TFieldIdEnum>
   }
 
   protected TUnion(TUnion<T, F> other) {
-    if (!other.getClass().equals(this.getClass())) {
+    // Either class may derive from the other, so wrappers can copy a plain union and the reverse.
+    if (!other.getClass().isAssignableFrom(this.getClass())
+        && !this.getClass().isAssignableFrom(other.getClass())) {
       throw new ClassCastException();
     }
     setField_ = other.setField_;
