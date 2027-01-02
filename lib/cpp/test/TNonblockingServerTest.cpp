@@ -25,6 +25,7 @@
 #include <fstream>
 #include <memory>
 #include <string>
+#include <thread>
 
 #include "thrift/TConfiguration.h"
 #include "thrift/concurrency/Monitor.h"
@@ -305,6 +306,47 @@ BOOST_FIXTURE_TEST_CASE(provide_event_base, Fixture) {
   // also assert that the event_base is actually used when it's easy
   BOOST_CHECK_GT(event_base_get_num_events(eb, EVENT_BASE_COUNT_ADDED), 0);
 #endif
+}
+
+// A stop() that arrives while serve() is still creating its IO threads used to
+// be lost: stop() walked a thread list that was not complete yet, and a
+// secondary IO thread had no notification pipe to be told through. serve() then
+// ran on although stop() had returned. See THRIFT-5127.
+BOOST_AUTO_TEST_CASE(stop_right_after_serve_is_not_lost) {
+  const int kAttempts = 200;
+  int lost = 0;
+  for (int attempt = 0; attempt < kAttempts; ++attempt) {
+    auto handler = make_shared<Handler>();
+    auto processor = make_shared<test::ParentServiceProcessor>(handler);
+    auto socket = make_shared<transport::TNonblockingServerSocket>(0);
+    auto server = make_shared<server::TNonblockingServer>(processor, socket);
+    server->setNumIOThreads(1 + attempt % 4);
+
+    std::atomic<bool> done{false};
+    std::thread thread([&] {
+      server->serve();
+      done = true;
+    });
+    // Land the stop at different points of serve()'s start-up.
+    THRIFT_SLEEP_USEC((attempt * 37) % 1500);
+    server->stop();
+
+    bool stopped = false;
+    for (int i = 0; i < 100 && !(stopped = done); ++i) {
+      THRIFT_SLEEP_USEC(10000);
+    }
+    if (!stopped) {
+      ++lost;
+      // Let the server go, so that the thread can be joined.
+      for (int i = 0; i < 100 && !done; ++i) {
+        server->stop();
+        THRIFT_SLEEP_USEC(10000);
+      }
+    }
+    thread.join();
+  }
+  BOOST_CHECK_MESSAGE(lost == 0,
+                      "serve() ignored stop() in " << lost << " of " << kAttempts << " attempts");
 }
 
 // A server and a client handed the same hostname have to agree on which address it
