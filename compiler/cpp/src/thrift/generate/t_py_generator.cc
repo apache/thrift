@@ -1196,18 +1196,26 @@ void t_py_generator::generate_py_struct_definition(ostream& out,
         << '\n';
     indent_down();
 
-    // Equality method that compares each attribute by value and type, walking __slots__
+    // Equality method that compares each attribute by value, naming the members directly
+    // instead of looping over __slots__ with getattr (THRIFT-2307)
     out << indent() << "def __eq__(self, other):" << '\n';
     indent_up();
     out << indent() << "if not isinstance(other, self.__class__):" << '\n'
-        << indent() << indent_str() << "return False" << '\n'
-        << indent() << "for attr in self.__slots__:" << '\n'
-        << indent() << indent_str() << "my_val = getattr(self, attr)" << '\n'
-        << indent() << indent_str() << "other_val = getattr(other, attr)" << '\n'
-        << indent() << indent_str() << "if my_val != other_val:" << '\n'
-        << indent() << indent_str() << indent_str() << "return False" << '\n'
-        << indent() << "return True" << '\n'
-        << '\n';
+        << indent() << indent_str() << "return False" << '\n';
+    if (is_immutable(tstruct)) {
+      // immutable members are stored under their unescaped names, which only getattr reaches
+      out << indent() << "for attr in self.__slots__:" << '\n'
+          << indent() << indent_str() << "if getattr(self, attr) != getattr(other, attr):" << '\n'
+          << indent() << indent_str() << indent_str() << "return False" << '\n';
+    } else {
+      for (m_iter = sorted_members.begin(); m_iter != sorted_members.end(); ++m_iter) {
+        // the escaped attribute name that __init__ assigns
+        const string member = maybe_escape_identifier((*m_iter)->get_name());
+        out << indent() << "if self." << member << " != other." << member << ":" << '\n'
+            << indent() << indent_str() << "return False" << '\n';
+      }
+    }
+    out << indent() << "return True" << '\n' << '\n';
     indent_down();
 
     out << indent() << "def __ne__(self, other):" << '\n'
