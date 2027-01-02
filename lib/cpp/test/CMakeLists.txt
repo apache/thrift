@@ -264,6 +264,16 @@ target_link_libraries(TPipedTransportTest
 target_link_libraries(TPipedTransportTest thrift)
 add_test(NAME TPipedTransportTest COMMAND TPipedTransportTest)
 
+if (WIN32)
+    add_executable(TPipeServerFaultyClientTest TPipeServerFaultyClientTest.cpp)
+    target_link_libraries(TPipeServerFaultyClientTest
+        boosttestframework
+    )
+    target_link_libraries(TPipeServerFaultyClientTest thrift)
+    add_test(NAME TPipeServerFaultyClientTest COMMAND TPipeServerFaultyClientTest)
+    set_tests_properties(TPipeServerFaultyClientTest PROPERTIES TIMEOUT 60)
+endif ()
+
 add_executable(TTransportFactoryConfigTest TTransportFactoryConfigTest.cpp)
 target_link_libraries(TTransportFactoryConfigTest
     boosttestframework
