@@ -58,6 +58,16 @@ class TProtocolBase(object):
         self._fast_encode = None
         self._recursion_depth = 0
 
+    def reset(self):
+        """Give up a partly written message, so that the next one starts clean.
+
+        Generated clients call this when send_ fails before its flush. A transport
+        without a write buffer has already passed the data on and has no reset().
+        """
+        reset = getattr(self.trans, 'reset', None)
+        if reset is not None:
+            reset()
+
     def increment_recursion_depth(self):
         self._recursion_depth += 1
         if self._recursion_depth > self.DEFAULT_RECURSION_DEPTH:

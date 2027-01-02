@@ -186,6 +186,10 @@ class TJSONProtocolBase(TProtocolBase):
         self.resetWriteContext()
         self.resetReadContext()
 
+    def reset(self):
+        TProtocolBase.reset(self)
+        self.resetWriteContext()
+
     def _check_string_length(self, length):
         self._check_length(self.string_length_limit, length)
 
