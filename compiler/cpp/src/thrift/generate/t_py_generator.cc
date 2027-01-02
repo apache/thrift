@@ -440,6 +440,7 @@ private:
 
 protected:
   std::set<std::string> python_keywords_;
+  void check_py_module_name(const std::string& module) const;
 
   std::string maybe_escape_identifier(const std::string& identifier) {
     if (python_keywords_.find(identifier) != python_keywords_.end()) {
@@ -454,12 +455,50 @@ protected:
 };
 
 /**
+ * THRIFT-3707: Python cannot import a module whose name is not an identifier, such as the
+ * program name of my-file.thrift without a py namespace.
+ */
+void t_py_generator::check_py_module_name(const std::string& module) const {
+  std::string::size_type start = 0;
+  while (true) {
+    std::string::size_type end = module.find('.', start);
+    std::string segment = module.substr(start, end == std::string::npos ? end : end - start);
+    // The field escape list also supports Python 2. Imports use Python 3 keywords.
+    bool keyword = segment == "async" || segment == "await"
+                   || (segment != "exec" && segment != "print" && python_keywords_.count(segment));
+    bool valid = !segment.empty() && !keyword && !isdigit(static_cast<unsigned char>(segment[0]));
+    for (char c : segment) {
+      // Bytes >= 0x80 belong to non-ASCII identifiers, which Python 3 accepts.
+      if (!(isalnum(static_cast<unsigned char>(c)) || c == '_' || (c & 0x80))) {
+        valid = false;
+      }
+    }
+    if (!valid) {
+      failure(
+          "Python module name '%s' is not a valid identifier: rename the file or add a "
+          "'namespace py' declaration",
+          module.c_str());
+    }
+    if (end == std::string::npos) {
+      break;
+    }
+    start = end + 1;
+  }
+}
+
+/**
  * Prepares for file generation by opening up the necessary file output
  * streams.
  *
  * @param tprogram The program to generate
  */
 void t_py_generator::init_generator() {
+  // THRIFT-3707: a module name with a dash (a file name without a py namespace) cannot be imported.
+  check_py_module_name(get_real_py_module(program_, gen_twisted_));
+  for (auto include : program_->get_includes()) {
+    check_py_module_name(get_real_py_module(include, gen_twisted_));
+  }
+
   // Make output directory
   string module = get_real_py_module(program_, gen_twisted_);
   package_dir_ = get_out_dir();
