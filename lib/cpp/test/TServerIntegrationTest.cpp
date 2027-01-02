@@ -224,6 +224,7 @@ public:
 
     std::vector<shared_ptr<TSocket> > holdSockets;
     std::vector<shared_ptr<TestThread> > holdThreads;
+    const auto hwmDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
 
     for (int64_t i = 0; i < numToMake; ++i) {
       shared_ptr<TSocket> pClientSock(new TSocket("localhost", getServerPort()),
@@ -234,10 +235,12 @@ public:
       pClientSock->open();
       client.incrementGeneration();
       holdThreads.push_back(shared_ptr<TestThread>(
-          new TestThread(std::bind(&TServerIntegrationTestFixture::delayClose,
-                                        this,
-                                        pClientSock,
-                                        milliseconds(10 * numToMake)))));
+          new TestThread(std::bind(&TServerIntegrationTestFixture::delayCloseAfterHWM,
+                                   pServer,
+                                   pClientSock,
+                                   expectedHWM,
+                                   hwmDeadline,
+                                   milliseconds(10 * numToMake)))));
     }
 
     BOOST_CHECK_EQUAL(expectedHWM, pServer->getConcurrentClientCountHWM());
@@ -255,6 +258,30 @@ public:
    * \param[in]  after  the delay to impose
    */
   void delayClose(shared_ptr<TTransport> toClose, milliseconds after) {
+    std::this_thread::sleep_for(after);
+    toClose->close();
+  }
+
+  /**
+   * Helper method used to close a connection after a delay that starts once the server
+   * has reached the expected concurrency. If the delay started right away, a slow run
+   * could close the first clients before the last ones connect. The wait is bounded so
+   * that a server that never gets there fails the test instead of hanging it.
+   * \param[in]  server  the server; held here as a detached thread can outlive the fixture
+   * \param[in]  toClose  the connection to close
+   * \param[in]  expectedHWM  the high water mark to wait for
+   * \param[in]  deadline  when to stop waiting for it
+   * \param[in]  after  the delay to impose
+   */
+  static void delayCloseAfterHWM(shared_ptr<TServerType> server,
+                                 shared_ptr<TTransport> toClose,
+                                 int64_t expectedHWM,
+                                 std::chrono::steady_clock::time_point deadline,
+                                 milliseconds after) {
+    while (server->getConcurrentClientCountHWM() < expectedHWM
+           && std::chrono::steady_clock::now() < deadline) {
+      std::this_thread::sleep_for(milliseconds(1));
+    }
     std::this_thread::sleep_for(after);
     toClose->close();
   }
