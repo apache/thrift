@@ -23,10 +23,12 @@ public class TConfiguration {
   public static final int DEFAULT_MAX_FRAME_SIZE =
       16384000; // this value is used consistently across all Thrift libraries
   public static final int DEFAULT_RECURSION_DEPTH = 64;
+  public static final int DEFAULT_STREAM_BUFFER_SIZE = 8192;
 
   private int maxMessageSize;
   private int maxFrameSize;
   private int recursionLimit;
+  private int streamBufferSize = DEFAULT_STREAM_BUFFER_SIZE;
 
   public TConfiguration() {
     this(DEFAULT_MAX_MESSAGE_SIZE, DEFAULT_MAX_FRAME_SIZE, DEFAULT_RECURSION_DEPTH);
@@ -62,6 +64,29 @@ public class TConfiguration {
     this.recursionLimit = recursionLimit;
   }
 
+  /** Returns the size in bytes of each stream buffer that TSocket puts around its socket. */
+  public int getStreamBufferSize() {
+    return streamBufferSize;
+  }
+
+  /**
+   * Sets the size of the stream buffers. A TSocket reads it when it connects, or when it is created
+   * from a connected socket.
+   *
+   * @param streamBufferSize Size in bytes of the input buffer and of the output buffer
+   * @throws IllegalArgumentException if streamBufferSize is not positive
+   */
+  public void setStreamBufferSize(int streamBufferSize) {
+    this.streamBufferSize = checkStreamBufferSize(streamBufferSize);
+  }
+
+  private static int checkStreamBufferSize(int streamBufferSize) {
+    if (streamBufferSize <= 0) {
+      throw new IllegalArgumentException("streamBufferSize must be positive: " + streamBufferSize);
+    }
+    return streamBufferSize;
+  }
+
   public static final TConfiguration DEFAULT = new Builder().build();
 
   public static TConfiguration.Builder custom() {
@@ -72,12 +97,14 @@ public class TConfiguration {
     private int maxMessageSize;
     private int maxFrameSize;
     private int recursionLimit;
+    private int streamBufferSize;
 
     Builder() {
       super();
       this.maxFrameSize = DEFAULT_MAX_FRAME_SIZE;
       this.maxMessageSize = DEFAULT_MAX_MESSAGE_SIZE;
       this.recursionLimit = DEFAULT_RECURSION_DEPTH;
+      this.streamBufferSize = DEFAULT_STREAM_BUFFER_SIZE;
     }
 
     public Builder setMaxMessageSize(int maxMessageSize) {
@@ -95,8 +122,20 @@ public class TConfiguration {
       return this;
     }
 
+    /**
+     * Sets the size of the stream buffers.
+     *
+     * @see TConfiguration#setStreamBufferSize(int)
+     */
+    public Builder setStreamBufferSize(int streamBufferSize) {
+      this.streamBufferSize = checkStreamBufferSize(streamBufferSize);
+      return this;
+    }
+
     public TConfiguration build() {
-      return new TConfiguration(maxMessageSize, maxFrameSize, recursionLimit);
+      TConfiguration config = new TConfiguration(maxMessageSize, maxFrameSize, recursionLimit);
+      config.setStreamBufferSize(streamBufferSize);
+      return config;
     }
   }
 }
