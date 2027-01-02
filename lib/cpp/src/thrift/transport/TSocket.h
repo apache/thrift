@@ -180,6 +180,23 @@ public:
   void setPort(int port);
 
   /**
+   * Get the local address the socket binds to before connecting.
+   *
+   * @return the address, or an empty string if the socket does not bind
+   */
+  const std::string& getLocalAddress() const;
+
+  /**
+   * Set the local address (IP literal or host name) that the socket binds to
+   * before connecting, with an ephemeral port. Applies to TCP sockets only.
+   * The default, an empty string, does not bind. open() throws a
+   * TTransportException if the address cannot be bound.
+   *
+   * @param localAddress local address to bind to
+   */
+  void setLocalAddress(std::string localAddress);
+
+  /**
    * Set the Unix domain socket path for the socket
    *
    * @param path std::string path
@@ -311,6 +328,9 @@ protected:
 
   /** Port number to connect on */
   int port_;
+
+  /** Local address to bind to before connecting; empty means do not bind */
+  std::string localAddress_;
 
   /** UNIX domain socket path */
   std::string path_;

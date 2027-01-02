@@ -52,6 +52,88 @@ using std::shared_ptr;
 
 BOOST_AUTO_TEST_SUITE(TServerSocketTest)
 
+BOOST_AUTO_TEST_CASE(test_client_binds_to_local_address) {
+  TServerSocket server("127.0.0.1", 0);
+  server.listen();
+
+  TSocket client("127.0.0.1", server.getPort());
+  BOOST_CHECK(client.getLocalAddress().empty());
+  client.setLocalAddress("127.0.0.1");
+  BOOST_CHECK_EQUAL(client.getLocalAddress(), "127.0.0.1");
+  client.open();
+  BOOST_CHECK(client.isOpen());
+
+  shared_ptr<TTransport> accepted = server.accept();
+  shared_ptr<TSocket> peer = std::dynamic_pointer_cast<TSocket>(accepted);
+  BOOST_REQUIRE(peer);
+  BOOST_CHECK_EQUAL(peer->getPeerAddress(), "127.0.0.1");
+
+  accepted->close();
+  client.close();
+  server.close();
+}
+
+#ifdef __linux__
+BOOST_AUTO_TEST_CASE(test_client_binds_to_non_default_local_address) {
+  // Every 127.0.0.0/8 address is local on Linux, so the source address
+  // the server sees shows the bind took effect.
+  TServerSocket server("127.0.0.1", 0);
+  server.listen();
+
+  TSocket client("127.0.0.1", server.getPort());
+  client.setLocalAddress("127.0.0.2");
+  client.open();
+
+  shared_ptr<TTransport> accepted = server.accept();
+  shared_ptr<TSocket> peer = std::dynamic_pointer_cast<TSocket>(accepted);
+  BOOST_REQUIRE(peer);
+  BOOST_CHECK_EQUAL(peer->getPeerAddress(), "127.0.0.2");
+
+  accepted->close();
+  client.close();
+  server.close();
+}
+#endif
+
+BOOST_AUTO_TEST_CASE(test_client_bind_to_non_local_address_fails) {
+  TServerSocket server("127.0.0.1", 0);
+  server.listen();
+
+  // 192.0.2.0/24 (TEST-NET-1) is never assigned to a local interface.
+  TSocket client("127.0.0.1", server.getPort());
+  client.setLocalAddress("192.0.2.1");
+  BOOST_CHECK_THROW(client.open(), TTransportException);
+  BOOST_CHECK(!client.isOpen());
+
+  try {
+    client.open();
+    BOOST_FAIL("expected TTransportException");
+  } catch (const TTransportException& e) {
+    BOOST_CHECK_EQUAL(e.getType(), TTransportException::NOT_OPEN);
+    BOOST_CHECK(std::string(e.what()).find("192.0.2.1") != std::string::npos);
+  }
+  server.close();
+}
+
+BOOST_AUTO_TEST_CASE(test_client_with_local_address_reports_connect_error) {
+  TServerSocket server("127.0.0.1", 0);
+  server.listen();
+  int port = server.getPort();
+  server.close();
+
+  // localhost may also resolve to ::1, which 127.0.0.1 cannot reach. The error
+  // has to be the refused connection, whatever the order of the addresses.
+  TSocket client("localhost", port);
+  client.setLocalAddress("127.0.0.1");
+  try {
+    client.open();
+    BOOST_FAIL("expected TTransportException");
+  } catch (const TTransportException& e) {
+    BOOST_CHECK_EQUAL(e.getType(), TTransportException::NOT_OPEN);
+    BOOST_CHECK(std::string(e.what()).find("connect() failed") != std::string::npos);
+  }
+}
+
 BOOST_AUTO_TEST_CASE(test_bind_to_address) {
   TServerSocket sock1("localhost", 0);
   sock1.listen();
