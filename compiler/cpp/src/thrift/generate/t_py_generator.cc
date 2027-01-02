@@ -438,6 +438,11 @@ private:
   std::string package_dir_;
   std::string module_;
 
+  /**
+   * Modules of other programs that the generated code names, collected by type_name()
+   */
+  std::set<std::string> referenced_modules_;
+
 protected:
   std::set<std::string> python_keywords_;
 
@@ -503,13 +508,6 @@ void t_py_generator::init_generator() {
   f_init << "]" << '\n';
   f_init.close();
 
-  // Print header
-  f_types_ << py_autogen_comment() << '\n'
-           << py_imports() << '\n'
-           << render_includes() << '\n'
-           << "from thrift.transport import TTransport" << '\n'
-           << import_dynbase_;
-
   if (gen_type_hints_) {
     f_types_ << "all_structs: list[typing.Any] = []" << '\n';
     f_types_ << "_THRIFT_DEFAULT: typing.Any = object()" << '\n';
@@ -525,13 +523,22 @@ void t_py_generator::init_generator() {
 }
 
 /**
- * Renders all the imports necessary for including another Thrift program
+ * Renders the imports of the direct includes, and of the indirect includes whose types the
+ * generated code names through a typedef
  */
 string t_py_generator::render_includes() {
   const vector<t_program*>& includes = program_->get_includes();
+  std::set<string> imported;
   string result = "";
   for (auto include : includes) {
-    result += "import " + get_real_py_module(include, gen_twisted_, package_prefix_) + ".ttypes\n";
+    string module = get_real_py_module(include, gen_twisted_, package_prefix_);
+    imported.insert(module);
+    result += "import " + module + ".ttypes\n";
+  }
+  for (const auto& module : referenced_modules_) {
+    if (imported.insert(module).second) {
+      result += "import " + module + ".ttypes\n";
+    }
   }
   return result;
 }
@@ -588,6 +595,15 @@ void t_py_generator::close_generator() {
   // Fix thrift_spec definitions for recursive structs.
   f_types_ << "fix_spec(all_structs)" << '\n';
   f_types_ << "del all_structs" << '\n';
+
+  // Print the header last, when type_name() has seen every module the code names
+  string types = f_types_.str();
+  f_types_.str("");
+  f_types_ << py_autogen_comment() << '\n'
+           << py_imports() << '\n'
+           << render_includes() << '\n'
+           << "from thrift.transport import TTransport" << '\n'
+           << import_dynbase_ << types;
 
   // Close types file
   f_types_.close();
@@ -3039,7 +3055,9 @@ string t_py_generator::type_name(t_type* ttype) {
     return get_real_py_module(program, gen_twisted_, package_prefix_) + "." + maybe_escape_identifier(ttype->get_name());
   }
   if (program != nullptr && program != program_) {
-    return get_real_py_module(program, gen_twisted_, package_prefix_) + ".ttypes." + maybe_escape_identifier(ttype->get_name());
+    string module = get_real_py_module(program, gen_twisted_, package_prefix_);
+    referenced_modules_.insert(module);
+    return module + ".ttypes." + maybe_escape_identifier(ttype->get_name());
   }
   return maybe_escape_identifier(ttype->get_name());
 }
