@@ -634,7 +634,9 @@ public class TThreadedSelectorServer extends AbstractNonblockingServer {
       }
 
       for (SelectionKey key : oldSelector.keys()) {
-        if (!key.isValid() || key.interestOps() == 0 || key.channel().keyFor(newSelector) != null) {
+        // A key with no interest is a connection whose request is being processed; it still
+        // needs a registration for the response (THRIFT-5441).
+        if (!key.isValid() || key.channel().keyFor(newSelector) != null) {
           continue;
         }
         SelectableChannel channel = key.channel();
