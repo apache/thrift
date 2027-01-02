@@ -35,6 +35,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import org.apache.thrift.TException;
 import org.apache.thrift.protocol.TBinaryProtocol;
+import org.apache.thrift.transport.TNonblockingServerSocket;
 import org.apache.thrift.transport.TServerSocket;
 import org.apache.thrift.transport.TServerTransport;
 import org.apache.thrift.transport.TSocket;
@@ -208,6 +209,31 @@ public class TestThreadPoolServer {
       assertTrue(pool.isShutdown(), "the worker pool was not shut down");
     } finally {
       pool.shutdownNow();
+    }
+  }
+
+  /**
+   * A nonblocking server transport hands out sockets the blocking workers cannot read from, so the
+   * server must refuse it up front instead of accepting connections it never serves.
+   */
+  @Test
+  public void testRejectsNonblockingServerTransport() throws Exception {
+    try (TNonblockingServerSocket serverSocket = new TNonblockingServerSocket(0)) {
+      IllegalArgumentException e =
+          assertThrows(IllegalArgumentException.class, () -> buildServer(serverSocket));
+      assertTrue(e.getMessage().contains("THsHaServer"), e.getMessage());
+    }
+  }
+
+  /** TSimpleServer runs the same blocking accept loop and must refuse the same transports. */
+  @Test
+  public void testSimpleServerRejectsNonblockingServerTransport() throws Exception {
+    try (TNonblockingServerSocket serverSocket = new TNonblockingServerSocket(0)) {
+      IllegalArgumentException e =
+          assertThrows(
+              IllegalArgumentException.class,
+              () -> new TSimpleServer(new TSimpleServer.Args(serverSocket)));
+      assertTrue(e.getMessage().contains("THsHaServer"), e.getMessage());
     }
   }
 
