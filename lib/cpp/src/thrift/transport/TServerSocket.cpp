@@ -400,9 +400,14 @@ void TServerSocket::_setup_tcp_sockopts() {
   }
 #endif // #ifdef TCP_DEFER_ACCEPT
 
-  // TCP Nodelay, speed over bandwidth
+  // TCP Nodelay, speed over bandwidth; accepted sockets inherit it from the listening socket
+  int noDelay = tcpNoDelay_ ? 1 : 0;
   if (-1
-      == setsockopt(serverSocket_, IPPROTO_TCP, TCP_NODELAY, cast_sockopt(&one), sizeof(one))) {
+      == setsockopt(serverSocket_,
+                    IPPROTO_TCP,
+                    TCP_NODELAY,
+                    cast_sockopt(&noDelay),
+                    sizeof(noDelay))) {
     int errno_copy = THRIFT_GET_SOCKET_ERROR;
     TOutput::instance().perror("TServerSocket::listen() setsockopt() TCP_NODELAY ", errno_copy);
     close();
