@@ -66,9 +66,12 @@ class TSSLBase(object):
 
     @property
     def _should_verify(self):
-        if self._has_ssl_context:
+        if self._has_ssl_context and (self._server_side or self._custom_context):
             return self._context.verify_mode != ssl.CERT_NONE
         else:
+            # A client context built here still carries the protocol default
+            # (CERT_REQUIRED for PROTOCOL_TLS_CLIENT) until _wrap_socket
+            # applies cert_reqs, so the requested mode is what counts.
             return self.cert_reqs != ssl.CERT_NONE
 
     @property
@@ -182,6 +185,9 @@ class TSSLBase(object):
     def _wrap_socket(self, sock, do_handshake_on_connect=True):
         if self._has_ssl_context:
             if not self._custom_context:
+                if self.cert_reqs == ssl.CERT_NONE:
+                    # Python refuses CERT_NONE while check_hostname is on.
+                    self.ssl_context.check_hostname = False
                 self.ssl_context.verify_mode = self.cert_reqs
                 # Have OpenSSL match the host name during the handshake. The
                 # PROTOCOL_TLS_CLIENT default already does; an explicitly

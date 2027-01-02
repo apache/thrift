@@ -501,6 +501,119 @@ class TSSLSocketHostnameTest(unittest.TestCase):
         client.close()
 
 
+class TSSLSocketCertNoneTest(unittest.TestCase):
+    """Verification is off only when the caller asks for it (THRIFT-6521).
+
+    Kept out of TSSLSocketTest, which is skipped as a whole. The listener
+    presents the self-signed server.crt, which no client trusts unless it
+    is given as ca_certs.
+    """
+
+    def _listener(self):
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(SERVER_CERT, SERVER_KEY)
+        sock = socket.socket()
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind(('127.0.0.1', 0))
+        sock.listen(8)
+
+        def serve():
+            while True:
+                try:
+                    client, _ = sock.accept()
+                except OSError:
+                    return
+                try:
+                    tls = context.wrap_socket(client, server_side=True)
+                    tls.recv(5)
+                    tls.sendall(b'there')
+                    tls.close()
+                except Exception:
+                    pass
+
+        thread = threading.Thread(target=serve)
+        thread.daemon = True
+        thread.start()
+        self.addCleanup(sock.close)
+        return sock.getsockname()[1]
+
+    def _exchange(self, port, host='127.0.0.1', **kwargs):
+        from thrift.transport.TSSLSocket import TSSLSocket
+        client = TSSLSocket(host, port, **kwargs)
+        client.setTimeout(2000)
+        try:
+            client.open()
+            client.write(b'hello')
+            return client.read(5)
+        finally:
+            try:
+                client.close()
+            except Exception:
+                pass
+
+    def test_cert_none_connects_to_a_self_signed_server(self):
+        port = self._listener()
+        self.assertEqual(
+            self._exchange(port, cert_reqs=ssl.CERT_NONE), b'there')
+
+    def test_cert_none_ignores_a_host_name_mismatch(self):
+        port = self._listener()
+        self.assertEqual(
+            self._exchange(port, cert_reqs=ssl.CERT_NONE,
+                           server_hostname='wrong.example'), b'there')
+
+    def test_cert_none_with_an_explicit_ssl_version(self):
+        port = self._listener()
+        self.assertEqual(
+            self._exchange(port, cert_reqs=ssl.CERT_NONE,
+                           ssl_version=ssl.PROTOCOL_TLS), b'there')
+
+    def test_validate_false_connects_to_a_self_signed_server(self):
+        port = self._listener()
+        with warnings.catch_warnings():
+            warnings.simplefilter('ignore', DeprecationWarning)
+            self.assertEqual(self._exchange(port, validate=False), b'there')
+
+    def test_default_still_needs_ca_certs(self):
+        from thrift.transport.TSSLSocket import TSSLSocket
+        with self.assertRaises(ValueError):
+            TSSLSocket('127.0.0.1', 0)
+
+    def test_default_rejects_an_untrusted_server(self):
+        from thrift.transport.TTransport import TTransportException
+        port = self._listener()
+        # CLIENT_CERT is a different self-signed certificate.
+        with self.assertRaises(TTransportException):
+            self._exchange(port, ca_certs=CLIENT_CERT,
+                           server_hostname='localhost')
+
+    def test_default_still_checks_the_host_name(self):
+        from thrift.transport.TTransport import TTransportException
+        port = self._listener()
+        self.assertEqual(
+            self._exchange(port, ca_certs=SERVER_CERT,
+                           server_hostname='localhost'), b'there')
+        with self.assertRaises(TTransportException):
+            self._exchange(port, ca_certs=SERVER_CERT,
+                           server_hostname='wrong.example')
+
+    def test_custom_context_is_left_alone(self):
+        from thrift.transport.TTransport import TTransportException
+        port = self._listener()
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        context.load_verify_locations(SERVER_CERT)
+        self.assertEqual(
+            self._exchange(port, ssl_context=context,
+                           server_hostname='localhost'), b'there')
+        self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
+        self.assertTrue(context.check_hostname)
+        # No trust anchor: the verifying context must still refuse.
+        strict = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        with self.assertRaises(TTransportException):
+            self._exchange(port, ssl_context=strict,
+                           server_hostname='localhost')
+
+
 class TSSLServerSocketClientCertTest(unittest.TestCase):
     """A client certificate is matched against the peer address by default.
 
