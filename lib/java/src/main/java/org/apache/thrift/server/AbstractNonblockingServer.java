@@ -33,6 +33,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import org.apache.thrift.TAsyncProcessor;
 import org.apache.thrift.TByteArrayOutputStream;
 import org.apache.thrift.TException;
+import org.apache.thrift.TProcessor;
 import org.apache.thrift.protocol.TProtocol;
 import org.apache.thrift.transport.SocketAddressProvider;
 import org.apache.thrift.transport.TIOStreamTransport;
@@ -621,7 +622,14 @@ public abstract class AbstractNonblockingServer extends TServer {
         if (eventHandler_ != null) {
           eventHandler_.processContext(context_, inTrans_, outTrans_);
         }
-        processorFactory_.getProcessor(inTrans_).process(inProt_, outProt_);
+        TProcessor processor = processorFactory_.getProcessor(inTrans_);
+        try {
+          processor.process(inProt_, outProt_);
+        } catch (Throwable t) {
+          errorProcess(eventHandler_, context_, inTrans_, outTrans_, t);
+          throw t;
+        }
+        postProcess(eventHandler_, context_, inTrans_, outTrans_);
         responseReady();
         return;
       } catch (TException te) {
@@ -700,7 +708,13 @@ public abstract class AbstractNonblockingServer extends TServer {
         if (eventHandler_ != null) {
           eventHandler_.processContext(context_, inTrans_, outTrans_);
         }
-        ((TAsyncProcessor) processorFactory_.getProcessor(inTrans_)).process(this);
+        TAsyncProcessor processor = (TAsyncProcessor) processorFactory_.getProcessor(inTrans_);
+        try {
+          processor.process(this);
+        } catch (Throwable t) {
+          errorProcess(eventHandler_, context_, inTrans_, outTrans_, t);
+          throw t;
+        }
         return;
       } catch (TException te) {
         LOGGER.warn("Exception while invoking!", te);

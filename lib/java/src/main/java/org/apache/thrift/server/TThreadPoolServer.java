@@ -287,7 +287,17 @@ public class TThreadPoolServer extends TServer {
           // will return once a message has been processed or the socket timeout
           // has elapsed, at which point it will return and check the interrupt
           // state of the thread.
-          processor.process(inputProtocol, outputProtocol);
+          try {
+            processor.process(inputProtocol, outputProtocol);
+          } catch (Throwable x) {
+            if (!isEndOfFile(x)) {
+              errorProcess(
+                  eventHandler.orElse(null), connectionContext, inputTransport, outputTransport, x);
+            }
+            throw x;
+          }
+          postProcess(
+              eventHandler.orElse(null), connectionContext, inputTransport, outputTransport);
         }
       } catch (Exception x) {
         logException(x);
