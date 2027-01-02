@@ -391,6 +391,25 @@ describe "Processor" do
       expect(exception.type).to eq Thrift::ApplicationException::INTERNAL_ERROR
     end
 
+    # THRIFT-6503: an EXCEPTION behind a REPLY that has been started would
+    # corrupt the stream, so the server closes the connection instead.
+    it "raises the error of a reply that fails after it was started and sends nothing after it" do
+      hello = SpecNamespace::Hello.new
+      hello.instance_variable_set(:@greeting, 5) # not a string, so writing it fails
+      handler = double("Handler", greeting: hello)
+      processor = SpecNamespace::NonblockingService::Processor.new(handler, Logger.new(nil))
+      args = SpecNamespace::NonblockingService::Greeting_args.new(english: true)
+      output_transport, output = output_protocol
+
+      expect {
+        processor.process(input_protocol("greeting", Thrift::MessageTypes::CALL, 30, args), output)
+      }.to raise_error(StandardError)
+
+      response = Thrift::BinaryProtocol.new(output_transport)
+      expect(response.read_message_begin).to eq(["greeting", Thrift::MessageTypes::REPLY, 30])
+      expect(output_transport.read(output_transport.available)).not_to include("Internal error")
+    end
+
     it "answers a handler that raises an exception without a backtrace with an internal error and logs it" do
       log = StringIO.new
       handler = double("Handler")

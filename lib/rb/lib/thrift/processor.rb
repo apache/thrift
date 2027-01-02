@@ -36,6 +36,11 @@ module Thrift
     end
     private_constant :ResponseError
 
+    # The failure came after the REPLY had been started.
+    class PartialResponseError < ResponseError
+    end
+    private_constant :PartialResponseError
+
     def initialize(handler, logger = nil)
       @handler = handler
       if logger.nil?
@@ -90,6 +95,10 @@ module Thrift
       rescue ResponseError => e
         on_error.call(e.cause, :response_error) if on_error
         log_error(e.cause)
+        # An EXCEPTION sent after a REPLY that has been started would corrupt
+        # the stream. Raise instead, so that the server closes the connection.
+        raise e.cause if e.is_a?(PartialResponseError)
+
         x = ApplicationException.new(ApplicationException::INTERNAL_ERROR, "Internal error")
         write_error(x, oprot, name, seqid)
       rescue StandardError, ScriptError, SystemStackError => e
@@ -129,13 +138,15 @@ module Thrift
     private :log_error
 
     def write_result(result, oprot, name, seqid)
+      started = false
       oprot.write_message_begin(name, MessageTypes::REPLY, seqid)
+      started = true
       result.write(oprot)
       oprot.write_message_end
       oprot.trans.flush
     rescue => e
       # Even a failure before the first byte belongs to response encoding.
-      raise ResponseError.new(e.message)
+      raise (started ? PartialResponseError : ResponseError).new(e.message)
     end
 
     def write_error(err, oprot, name, seqid)
