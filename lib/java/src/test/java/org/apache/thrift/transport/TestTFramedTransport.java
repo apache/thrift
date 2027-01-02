@@ -169,7 +169,14 @@ public class TestTFramedTransport {
     TMemoryBuffer membuf = new TMemoryBuffer(0);
     membuf.write(baos.toByteArray());
 
-    ReadCountingTransport countTrans = new ReadCountingTransport(membuf);
+    ReadCountingTransport countTrans =
+        new ReadCountingTransport(membuf) {
+          @Override
+          public void close() {
+            super.close();
+            getConfiguration().setMaxFrameSize(256);
+          }
+        };
     TTransport trans = getTransport(countTrans, maxLength);
 
     byte[] readBuf = new byte[10];
@@ -178,6 +185,7 @@ public class TestTFramedTransport {
     // We expect this exception because the frame we're trying to read is larger than our max frame
     // length
     assertEquals(TTransportException.CORRUPTED_DATA, e.getType());
+    assertTrue(e.getMessage().contains("max length (" + maxLength + ")"), e.getMessage());
     assertFalse(trans.isOpen());
 
     TTransportException e2 =
@@ -217,6 +225,49 @@ public class TestTFramedTransport {
     buf = new byte[246];
     int readBytes2 = din.read(buf, 0, 246);
     assertArrayEquals(byteSequence(0, 245), buf);
+  }
+
+  @Test
+  public void testWriteAtMaxFrameSize() throws TTransportException, IOException {
+    int limit = 1024;
+    TMemoryBuffer membuf = new TMemoryBuffer(0);
+    TTransport writer = getTransport(membuf, limit);
+
+    writer.write(byteSequence(0, 255), 0, 256);
+    writer.write(new byte[limit - 256]);
+    writer.flush();
+
+    // The frame word plus exactly the limit; a reader on the same configuration takes it.
+    assertEquals(4 + limit, membuf.length());
+    TTransport reader = getTransport(membuf, limit);
+    byte[] readBuf = new byte[256];
+    assertEquals(256, reader.read(readBuf, 0, 256));
+    assertArrayEquals(byteSequence(0, 255), readBuf);
+  }
+
+  @Test
+  public void testWriteAboveMaxFrameSizeIsRefused() throws TTransportException, IOException {
+    int limit = 1024;
+    TMemoryBuffer membuf = new TMemoryBuffer(0);
+    WriteCountingTransport countTrans = new WriteCountingTransport(membuf);
+    TTransport writer = getTransport(countTrans, limit);
+
+    writer.write(new byte[limit + 1]);
+    TTransportException e = assertThrows(TTransportException.class, writer::flush);
+    assertEquals(TTransportException.MESSAGE_SIZE_LIMIT, e.getType());
+    assertEquals(0, countTrans.writeCount);
+    assertEquals(0, membuf.length());
+
+    // The refused frame went with the buffer: the next, smaller message frames on its own.
+    writer.write(byteSequence(0, 49));
+    writer.flush();
+    assertEquals(1, countTrans.writeCount);
+    assertEquals(4 + 50, membuf.length());
+
+    TTransport reader = getTransport(membuf, limit);
+    byte[] readBuf = new byte[50];
+    assertEquals(50, reader.read(readBuf, 0, 50));
+    assertArrayEquals(byteSequence(0, 49), readBuf);
   }
 
   @Test
