@@ -183,6 +183,11 @@ if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
         target_compile_definitions(TUnixSocketOptionsTest PRIVATE THRIFT_TEST_NONBLOCKING_SERVER_SOCKET)
     endif ()
     add_test(NAME TUnixSocketOptionsTest COMMAND TUnixSocketOptionsTest)
+
+    add_executable(TSocketConnectInterruptTest TSocketConnectInterruptTest.cpp)
+    target_link_libraries(TSocketConnectInterruptTest boosttestframework)
+    target_link_libraries(TSocketConnectInterruptTest thrift)
+    add_test(NAME TSocketConnectInterruptTest COMMAND TSocketConnectInterruptTest)
 endif ()
 
 add_executable(TServerExceptionTest TServerExceptionTest.cpp)
