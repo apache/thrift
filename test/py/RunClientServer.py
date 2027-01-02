@@ -41,6 +41,7 @@ SCRIPTS = [
     'SerializationTest.py',
     'TestEof.py',
     'TestSyntax.py',
+    'TestRemoteScript.py',
     'TestSocket.py',
     'TestTypes.py'
 ]

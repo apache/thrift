@@ -31,4 +31,4 @@ add_test(NAME python_test
     DEPENDS python_test_generate
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
 )
-
+set_tests_properties(python_test PROPERTIES ENVIRONMENT "THRIFT=$<TARGET_FILE:thrift-compiler>")
