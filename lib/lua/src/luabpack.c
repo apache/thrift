@@ -40,6 +40,29 @@ static int64_t T_ntohll(uint64_t data) {
   return ((uint64_t)d1 << 32) + (uint64_t)d2;
 }
 
+// A double goes through its 64-bit pattern, so that the byte order on the
+// wire does not depend on the host: big-endian when big is set, else
+// little-endian.
+static void T_double_to_bytes(double d, char *out, int big) {
+  uint64_t bits;
+  int i;
+  memcpy(&bits, &d, sizeof(bits));
+  for (i = 0; i < 8; i++) {
+    out[big ? 7 - i : i] = (char)(bits >> (8 * i));
+  }
+}
+
+static double T_bytes_to_double(const char *in, int big) {
+  uint64_t bits = 0;
+  double d;
+  int i;
+  for (i = 0; i < 8; i++) {
+    bits |= (uint64_t)(unsigned char)in[big ? 7 - i : i] << (8 * i);
+  }
+  memcpy(&d, &bits, sizeof(d));
+  return d;
+}
+
 /**
  * bpack(type, data)
  *  c - Signed Byte
@@ -47,7 +70,8 @@ static int64_t T_ntohll(uint64_t data) {
  *  i - Signed Int
  *  I - Unsigned Int
  *  l - Signed Long
- *  d - Double
+ *  d - Double, big-endian (network order)
+ *  D - Double, little-endian
  */
 static int l_bpack(lua_State *L) {
   const char *code = luaL_checkstring(L, 1);
@@ -85,9 +109,13 @@ static int l_bpack(lua_State *L) {
       luaL_addlstring(&buf, (void*)&data, sizeof(data));
       break;
     }
-    case 'd': {
+    case 'd':
+    case 'D': {
       double data = luaL_checknumber(L, 2);
-      luaL_addlstring(&buf, (void*)&data, sizeof(data));
+      char out[sizeof(data)];
+      luaL_argcheck(L, sizeof(data) == 8, 1, "Double must be 8 bytes.");
+      T_double_to_bytes(data, out, code[0] == 'd');
+      luaL_addlstring(&buf, out, sizeof(out));
       break;
     }
     default:
@@ -106,7 +134,8 @@ static int l_bpack(lua_State *L) {
  *  i - Signed Int
  *  I - Unsigned Int
  *  l - Signed Long
- *  d - Double
+ *  d - Double, big-endian (network order)
+ *  D - Double, little-endian
  */
 static int l_bunpack(lua_State *L) {
   const char *code = luaL_checkstring(L, 1);
@@ -171,10 +200,11 @@ static int l_bunpack(lua_State *L) {
       lualongnumber_pushlong(L, &val);
       break;
     }
-    case 'd': {
+    case 'd':
+    case 'D': {
       double val;
       luaL_argcheck(L, len == sizeof(val), 1, "Invalid input string size.");
-      memcpy(&val, data, sizeof(val));
+      val = T_bytes_to_double(data, code[0] == 'd');
       lua_pushnumber(L, val);
       break;
     }
