@@ -22,11 +22,14 @@ package org.apache.thrift.transport;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import java.io.IOException;
+import java.lang.ref.WeakReference;
+import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
@@ -665,5 +668,44 @@ public class TestTSaslTransports {
     assertTrue(
         e.getMessage().contains("larger than max length"),
         "Expected max-frame-size rejection, but got: " + e.getMessage());
+  }
+
+  /** A reference that, like a collected {@link WeakReference}, yields its referent only once. */
+  private static class OneShotReference extends WeakReference<TSaslServerTransport> {
+    private boolean cleared = false;
+
+    OneShotReference(TSaslServerTransport referent) {
+      super(referent);
+    }
+
+    @Override
+    public TSaslServerTransport get() {
+      if (cleared) {
+        return null;
+      }
+      cleared = true;
+      return super.get();
+    }
+  }
+
+  @Test
+  public void testFactoryReadsWeakReferenceOnce() throws Exception {
+    // The factory must read the weak reference once and keep the result in a strong variable;
+    // checking get() for null and then calling it again can return null if a GC runs in between.
+    TSaslServerTransport.Factory factory = new TSaslServerTransport.Factory();
+    TTransport base = new TMemoryInputTransport();
+    TSaslServerTransport cached = new TSaslServerTransport(base);
+
+    Field field = TSaslServerTransport.Factory.class.getDeclaredField("transportMap");
+    field.setAccessible(true);
+    @SuppressWarnings("unchecked")
+    Map<TTransport, WeakReference<TSaslServerTransport>> map =
+        (Map<TTransport, WeakReference<TSaslServerTransport>>) field.get(null);
+    map.put(base, new OneShotReference(cached));
+    try {
+      assertSame(cached, factory.getTransport(base));
+    } finally {
+      map.remove(base);
+    }
   }
 }

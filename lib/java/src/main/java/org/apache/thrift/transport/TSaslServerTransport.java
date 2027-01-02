@@ -201,24 +201,25 @@ public class TSaslServerTransport extends TSaslTransport {
      */
     @Override
     public TTransport getTransport(TTransport base) throws TTransportException {
-      WeakReference<TSaslServerTransport> ret = transportMap.get(base);
-      if (ret == null || ret.get() == null) {
+      WeakReference<TSaslServerTransport> ref = transportMap.get(base);
+      // Read the referent once: a second get() can return null if a GC runs in between.
+      TSaslServerTransport ret = (ref == null) ? null : ref.get();
+      if (ret == null) {
         LOGGER.debug("transport map does not contain key", base);
-        ret =
-            new WeakReference<TSaslServerTransport>(
-                new TSaslServerTransport(serverDefinitionMap, base));
+        ret = new TSaslServerTransport(serverDefinitionMap, base);
         try {
-          ret.get().open();
+          ret.open();
         } catch (TTransportException e) {
           LOGGER.debug("failed to open server transport", e);
           throw new RuntimeException(e);
         }
-        transportMap.put(base, ret); // No need for putIfAbsent().
+        transportMap.put(
+            base, new WeakReference<TSaslServerTransport>(ret)); // No need for putIfAbsent().
         // Concurrent calls to getTransport() will pass in different TTransports.
       } else {
         LOGGER.debug("transport map does contain key {}", base);
       }
-      return ret.get();
+      return ret;
     }
   }
 }
