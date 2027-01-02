@@ -352,6 +352,7 @@ public:
                         bool force_namespace = false);
   std::string base_type_name(t_base_type* tbase, bool in_container = false);
   std::string declare_field(t_field* tfield, bool init = false, bool comment = false);
+  std::string union_read_local_init(t_field* tfield);
   std::string function_signature(t_function* tfunction, std::string prefix = "");
   std::string function_signature_async(t_function* tfunction,
                                        bool use_base_method = false,
@@ -1256,6 +1257,18 @@ void t_java_generator::generate_check_type(ostream& out, t_struct* tstruct) {
   indent(out) << "}" << '\n';
 }
 
+/**
+ * With reuse_objects the deserializers of structs and containers test the target for null before
+ * allocating it, so the local that the union read methods declare must start out as null.
+ */
+std::string t_java_generator::union_read_local_init(t_field* tfield) {
+  t_type* ttype = get_true_type(tfield->get_type());
+  if (reuse_objects_ && (ttype->is_struct() || ttype->is_xception() || ttype->is_container())) {
+    return " = null";
+  }
+  return "";
+}
+
 void t_java_generator::generate_standard_scheme_read_value(ostream& out, t_struct* tstruct) {
   indent(out) << java_override_annotation() << '\n';
   indent(out)
@@ -1283,8 +1296,8 @@ void t_java_generator::generate_standard_scheme_read_value(ostream& out, t_struc
     indent(out) << "if (field.type == " << constant_name(field->get_name()) << "_FIELD_DESC.type) {"
                 << '\n';
     indent_up();
-    indent(out) << type_name(field->get_type(), true, false) << " " << field->get_name() << ";"
-                << '\n';
+    indent(out) << type_name(field->get_type(), true, false) << " " << field->get_name()
+                << union_read_local_init(field) << ";" << '\n';
     generate_deserialize_field(out, field, "");
     indent(out) << "return " << field->get_name() << ";" << '\n';
     indent_down();
@@ -1379,8 +1392,8 @@ void t_java_generator::generate_tuple_scheme_read_value(ostream& out, t_struct* 
 
     indent(out) << "case " << constant_name(field->get_name()) << ":" << '\n';
     indent_up();
-    indent(out) << type_name(field->get_type(), true, false) << " " << field->get_name() << ";"
-                << '\n';
+    indent(out) << type_name(field->get_type(), true, false) << " " << field->get_name()
+                << union_read_local_init(field) << ";" << '\n';
     generate_deserialize_field(out, field, "");
     indent(out) << "return " << field->get_name() << ";" << '\n';
     indent_down();
