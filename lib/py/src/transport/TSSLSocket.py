@@ -454,7 +454,10 @@ class TSSLServerSocket(TSocket.TServerSocket, TSSLBase):
             # Instead, return None, and let the TServer instance deal with it in
             # other exception handling.  (but TSimpleServer dies anyway)
             return None
-        return self._accepted(client, plain_client, addr)
+        result = self._accepted(client, plain_client, addr)
+        if result is not None and self._client_timeout is not None:
+            result.setTimeout(self._client_timeout)
+        return result
 
     def accept_deferred(self):
         """Accepts a client and leaves its TLS handshake to the caller.

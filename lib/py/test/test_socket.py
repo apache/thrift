@@ -18,6 +18,8 @@
 #
 
 import errno
+import socket
+import threading
 import time
 import unittest
 
@@ -58,6 +60,53 @@ class TSocketTest(unittest.TestCase):
         acc.client.close()  # this also blocks until the other thread is done
         acc.close()
         sock.close()
+
+    def _accepted_read_outcome(self, server, bound=3.0):
+        """Accept a client that sends nothing and read from the accepted socket.
+
+        Returns the TTransportException raised by the read, or None when the
+        read was still blocked after bound seconds.
+        """
+        server.listen()
+        port = server.handle.getsockname()[1]
+        client = socket.create_connection(("localhost", port))
+        result = {}
+
+        def serve():
+            accepted = server.accept()
+            try:
+                accepted.read(1)
+            except TTransportException as exc:
+                result["exc"] = exc
+
+        t = threading.Thread(target=serve)
+        t.daemon = True
+        t.start()
+        t.join(bound)
+        # Closing the peer unblocks a read that has no timeout.
+        client.close()
+        t.join(bound)
+        server.close()
+        return result.get("exc"), t.is_alive()
+
+    def test_client_timeout_unset_blocks_accepted_read(self):
+        # THRIFT-4080: the default is unchanged, accepted sockets have no timeout.
+        server = TServerSocket(host="localhost", port=0)
+        t0 = time.monotonic()
+        exc, _ = self._accepted_read_outcome(server, bound=0.5)
+        self.assertGreaterEqual(time.monotonic() - t0, 0.5)
+        # The read returned only because the peer closed (END_OF_FILE).
+        self.assertEqual(exc.type, TTransportException.END_OF_FILE)
+
+    def test_client_timeout_applies_to_accepted_read(self):
+        # THRIFT-4080: a client that connects and goes silent must not hold the
+        # server thread forever.
+        server = TServerSocket(host="localhost", port=0)
+        server.setClientTimeout(200)
+        exc, alive = self._accepted_read_outcome(server, bound=3.0)
+        self.assertFalse(alive)
+        self.assertIsNotNone(exc)
+        self.assertEqual(exc.type, TTransportException.TIMED_OUT)
 
     def test_isOpen_checks_for_readability(self):
         # https://docs.python.org/3/library/socket.html#notes-on-socket-timeouts

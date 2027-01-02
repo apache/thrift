@@ -210,6 +210,15 @@ class TServerSocket(TSocketBase, TServerTransportBase):
         self._socket_family = socket_family
         self.handle = None
         self._backlog = 128
+        self._client_timeout = None
+
+    def setClientTimeout(self, ms):
+        """Set the read/write timeout, in milliseconds, of accepted sockets.
+
+        The default, None, leaves accepted sockets blocking, so a client that
+        goes silent holds its server thread until the peer closes.
+        """
+        self._client_timeout = ms
 
     def setBacklog(self, backlog=None):
         if not self.handle:
@@ -253,4 +262,6 @@ class TServerSocket(TSocketBase, TServerTransportBase):
         client, addr = self.handle.accept()
         result = TSocket()
         result.setHandle(client)
+        if self._client_timeout is not None:
+            result.setTimeout(self._client_timeout)
         return result

@@ -134,6 +134,17 @@ class SSLServerHandshakeTest(unittest.TestCase):
             reply += chunk
         return reply
 
+    def test_client_timeout_ends_a_silent_connection(self):
+        # THRIFT-4080: the client completes the handshake and then sends nothing.
+        lsocket = server_socket()
+        lsocket.setClientTimeout(200)
+        server = TServer.TThreadedServer(PongProcessor(), lsocket,
+                                         TTransport.TFramedTransportFactory(),
+                                         TBinaryProtocol.TBinaryProtocolFactory(), daemon=True)
+        self.addCleanup(lsocket.close)
+        client = self.connect_tls(self.start(server, lsocket))
+        self.assertEqual(client.recv(1), b'')
+
     def test_handshake_timeout_has_a_finite_default(self):
         self.assertEqual(TSSLSocket.TSSLServerSocket.DEFAULT_HANDSHAKE_TIMEOUT, 10.0)
         self.assertEqual(server_socket().handshake_timeout, 10.0)
