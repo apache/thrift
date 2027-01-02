@@ -1255,8 +1255,9 @@ void t_js_generator::generate_js_struct_reader(ostream& out, t_struct* tstruct) 
 
       out << indent() << "}" << '\n' << indent() << "break;" << '\n';
     }
-    if (fields.size() == 1) {
-      // pseudo case to make jslint happy
+    if (fields.size() == 1 && fields.front()->get_key() != 0) {
+      // pseudo case to make jslint happy; a lone field with id 0 (a service
+      // result) already has its own "case 0:"
       indent(out) << "case 0:" << '\n';
       indent(out) << "  input.skip(ftype);" << '\n';
       indent(out) << "  break;" << '\n';
