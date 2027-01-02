@@ -88,6 +88,10 @@ jobs:
             runner: ubuntu-24.04-arm
             archs: aarch64
             build: "cp310-manylinux_* cp311-manylinux_* cp312-manylinux_* cp313-manylinux_* cp314-manylinux_*"
+          - platform: manylinux-riscv64
+            runner: ubuntu-latest
+            archs: riscv64
+            build: "cp310-manylinux_* cp311-manylinux_* cp312-manylinux_* cp313-manylinux_* cp314-manylinux_*"
           - platform: musllinux-x86_64
             runner: ubuntu-latest
             archs: x86_64
@@ -95,6 +99,10 @@ jobs:
           - platform: musllinux-aarch64
             runner: ubuntu-24.04-arm
             archs: aarch64
+            build: "cp310-musllinux_* cp311-musllinux_* cp312-musllinux_* cp313-musllinux_* cp314-musllinux_*"
+          - platform: musllinux-riscv64
+            runner: ubuntu-latest
+            archs: riscv64
             build: "cp310-musllinux_* cp311-musllinux_* cp312-musllinux_* cp313-musllinux_* cp314-musllinux_*"
           - platform: macos-x86_64
             runner: macos-15-intel
@@ -121,6 +129,12 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
+
+      - name: Set up QEMU
+        if: matrix.archs == 'riscv64'
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: riscv64
 
       - name: Install build tools
         run: python -m pip install --upgrade cibuildwheel==4.1.0 twine
